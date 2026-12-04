@@ -14,6 +14,7 @@
 4. **Step-up approval** (approver enters PIN on the same device; approver ≠ requester): discount above limit, refund, payment method correction, bill reopen after a payment, cash shift variance, count variance above threshold (D-18), void after pickup by a role without `orders.void_prepared`.
 5. **Kitchen role** stays in the catalog but has no users while there is no kitchen device (D-33).
 6. Riders are **not users** (D-41); they're `staff_profiles` chosen by staff.
+7. **Who manages whom** (owner, Dec 2026): only the owner creates, disables, resets or changes the permissions of a manager or an owner. A manager with `users.manage` looks after cashiers, waiters, kitchen and stock staff only (`STAFF_ROLES`, identity service).
 
 Legend: ✔ default grant · ○ grantable by owner (off by default) · ✕ not grantable · 🔒 owner-only · S scoped (see §1.3)
 

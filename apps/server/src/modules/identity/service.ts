@@ -893,6 +893,31 @@ export async function listUsers(db: Queryable): Promise<UserSummary[]> {
   return rows;
 }
 
+/**
+ * Who a manager may look after (owner's request, Dec 2026): staff below them only. The owner
+ * looks after managers and other owners; a manager never creates, disables, resets or changes
+ * the permissions of another manager or of the owner.
+ */
+export const STAFF_ROLES = ['waiter', 'cashier', 'inventory_clerk', 'kitchen'] as const;
+
+async function requireStaffBelow(tx: Tx, auth: AuthContext, userId: string): Promise<void> {
+  if (auth.user.isOwner) return;
+  const { rows } = await tx.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM (
+       SELECT 1 FROM cl.users WHERE id = $1 AND is_owner
+       UNION ALL
+       SELECT 1 FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
+        WHERE ur.user_id = $1 AND r.key <> ALL($2::text[])) x`,
+    [userId, STAFF_ROLES],
+  );
+  if ((rows[0]?.n ?? 0) > 0) {
+    throw new AppError(
+      'FORBIDDEN',
+      'Only the owner can change a manager or the owner. Managers look after cashiers, waiters, kitchen and stock staff.',
+    );
+  }
+}
+
 export async function createUser(
   pool: pg.Pool,
   auth: AuthContext,
@@ -911,6 +936,14 @@ export async function createUser(
   const makesOwner = input.roles.includes('owner');
   if (makesOwner && !auth.user.isOwner)
     throw new AppError('FORBIDDEN', 'Only an owner can create an owner');
+  if (
+    !auth.user.isOwner &&
+    input.roles.some((role) => !(STAFF_ROLES as readonly string[]).includes(role))
+  )
+    throw new AppError(
+      'FORBIDDEN',
+      'Only the owner can create a manager. Managers add cashiers, waiters, kitchen and stock staff.',
+    );
   const [passwordHash, pinHash] = await Promise.all([
     hashSecret(input.password),
     input.pin === undefined ? Promise.resolve(null) : hashSecret(input.pin),
@@ -961,6 +994,7 @@ export async function setUserStatus(
       if (!row) throw new AppError('NOT_FOUND', 'No such user');
       if (row.is_owner && !auth.user.isOwner)
         throw new AppError('FORBIDDEN', 'Only an owner can change an owner');
+      await requireStaffBelow(tx, auth, userId);
       if (status === 'disabled') {
         await tx.query(
           `UPDATE cl.auth_sessions SET revoked_at = now(), revoke_reason = 'user_disabled'
@@ -1008,6 +1042,7 @@ export async function setPermissionOverride(
 ): Promise<void> {
   try {
     await withTransaction(pool, async (tx) => {
+      await requireStaffBelow(tx, auth, input.userId);
       if (input.effect === 'grant')
         await requireOwnerForSensitive(tx, auth, input.permissionKey, null);
       const { rows: before } = await tx.query<{ effect: string }>(

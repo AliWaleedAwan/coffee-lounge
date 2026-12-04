@@ -119,6 +119,11 @@ function People({ canRoles, isOwner }: { canRoles: boolean; isOwner: boolean }) 
   const open = users.data?.items.find((u) => u.id === openId) ?? null;
   return (
     <>
+      <div role="note" className="banner banner-info">
+        <strong>Who manages whom.</strong> The owner adds and changes managers. A manager adds and
+        changes cashiers, waiters, kitchen and stock staff only, never another manager or the owner.
+        {isOwner ? ' Give a manager “Non-owner users” (users.manage) under Roles to let them.' : ''}
+      </div>
       <AddUser roles={catalog.data?.roles.map((r) => r.key) ?? []} isOwner={isOwner} />
       <section className="card stack" aria-labelledby="people-head">
         <h2 id="people-head">People</h2>
@@ -322,6 +327,8 @@ function AddUser({ roles, isOwner }: { roles: string[]; isOwner: boolean }) {
   );
 }
 
+const STAFF_ROLES = ['waiter', 'cashier', 'inventory_clerk', 'kitchen'];
+
 function RolePicker({
   roles,
   value,
@@ -337,7 +344,8 @@ function RolePicker({
     <fieldset className="row">
       <legend>Roles</legend>
       {roles
-        .filter((r) => allowOwner || r !== 'owner')
+        // A manager adds staff below them only (owner's request, Dec 2026); the server says the same.
+        .filter((r) => allowOwner || STAFF_ROLES.includes(r))
         .map((r) => (
           <label key={r} className="row">
             <input
