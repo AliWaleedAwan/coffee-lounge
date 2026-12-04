@@ -108,7 +108,7 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
   it('has every documented setting with its initial value', async () => {
     const section = docs('DECISIONS.md').split('## 4. Operational parameters')[1] ?? '';
     const documented = new Set<string>();
-    for (const m of section.matchAll(/^\| `([a-z_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
+    for (const m of section.matchAll(/^\| `([a-z0-9_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
       const key = m[1] ?? '';
       documented.add(key);
       if (m[2]) documented.add(key.replace(/_[a-z]+$/, '') + m[2]);
@@ -134,6 +134,7 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
       'assets.locations': ['Bar', 'Kitchen', 'Dining area', 'Store room', 'Office'],
       'billing.cash_rounding_unit': '1.00',
       'brand.primary': '#6B4435',
+      'display.clock_24h': false,
       'inventory.count_variance_amount': '1000.00',
       'inventory.count_variance_pct': 2,
       'orders.escalation_minutes': 3,

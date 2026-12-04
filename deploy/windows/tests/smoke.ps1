@@ -221,7 +221,7 @@ Check 'the counter app settings point at the server through the loopback address
 }
 
 # ------------------------------------------------------------------ counter app (step 2.9b)
-Check "the counter app is installed and opens at the $CounterUser login in full screen" {
+Check "the counter app is installed and opens at the $CounterUser login in a maximized window" {
   if (-not (Test-Path $CounterExe)) { throw 'CoffeeLounge.exe is missing' }
   $task = Get-ScheduledTask -TaskName 'Coffee Lounge counter app' -ErrorAction Stop
   $trigger = @($task.Triggers)[0]
@@ -230,7 +230,7 @@ Check "the counter app is installed and opens at the $CounterUser login in full 
   if ($task.Principal.RunLevel -ne 'Limited') { throw "runs with $($task.Principal.RunLevel) rights" }
   if (@($task.Actions)[0].Execute -ne $CounterExe) { throw "starts $(@($task.Actions)[0].Execute)" }
   $settings = Get-Content -Raw (Join-Path $DesktopDir 'desktop.json') | ConvertFrom-Json
-  if (-not $settings.fullscreen) { throw 'not full screen' }
+  if ($settings.fullscreen) { throw 'full screen: the owner wants a normal maximized window' }
   if (-not (Test-Path (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Coffee Lounge.lnk'))) { throw 'no Start menu shortcut' }
   if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Coffee Lounge.lnk'))) { throw 'no desktop icon' }
   $entry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoffeeLounge' -ErrorAction Stop
