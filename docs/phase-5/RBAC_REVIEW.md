@@ -35,7 +35,7 @@ Permissions in table 3.E that no route names are checked inside services (`inven
 
 <!-- generated:start (rbac-review.test.ts) -->
 
-### A. Every staff route (280)
+### A. Every staff route (281)
 
 Access: a permission key (checked before the handler, SEC-ALL), `session` (any logged-in user: their own data only), `device` (a registered device, before login), `public` (no device yet).
 
@@ -76,6 +76,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/cash-shifts/:id/report/reprint` | `cash_shifts.operate` |
 | GET | `/cash-shifts/current` | `cash_shifts.operate` |
 | GET | `/customers` | `delivery.create` |
+| POST | `/customers` | `delivery.create` |
 | GET | `/customers/lookup` | `delivery.create` |
 | GET | `/deliveries` | `delivery.create` |
 | GET | `/deliveries/:id` | `delivery.create` |
