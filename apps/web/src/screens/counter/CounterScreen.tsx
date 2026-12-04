@@ -250,6 +250,7 @@ export function CounterScreen() {
               sessionId={bill.data.session.id}
               orderType={bill.data.session.orderType}
               scanning
+              cartFirst
             />
           </section>
         ) : null}

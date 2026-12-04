@@ -18,11 +18,14 @@ export function OrderPad({
   sessionId,
   orderType,
   scanning,
+  cartFirst = false,
 }: {
   sessionId: string;
   orderType: string;
   /** The counter PC's barcode scanner adds products (ScanToSell). */
   scanning: boolean;
+  /** The counter's narrow column: the new items above the menu. */
+  cartFirst?: boolean;
 }) {
   const client = useQueryClient();
   const writes = useWritesAllowed();
@@ -89,7 +92,8 @@ export function OrderPad({
           send.mutate();
         }}
         sending={send.isPending}
-        sendLabel="Send to kitchen"
+        sendLabel={cartFirst ? 'Add to bill (send to kitchen)' : 'Send to kitchen'}
+        cartFirst={cartFirst}
         disabled={!writes}
         flagged={flagged}
         error={send.isError ? messageOf(send.error) : null}

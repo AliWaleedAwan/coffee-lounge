@@ -28,11 +28,14 @@ export interface ComposerProps {
   /** 1-based positions of cart lines the server could not make. */
   flagged?: number[];
   disabled?: boolean;
+  /** The order above the menu (the counter's narrow column), not beside it. */
+  cartFirst?: boolean;
 }
 
 export function Composer(props: ComposerProps) {
   return (
-    <div className="composer">
+    <div className={props.cartFirst ? 'composer composer-cart-first' : 'composer'}>
+      {props.cartFirst ? <CartPanel {...props} title="New items (not sent yet)" /> : null}
       <MenuPicker
         categories={props.categories}
         disabled={props.disabled}
@@ -40,7 +43,7 @@ export function Composer(props: ComposerProps) {
           props.onCartChange([...props.cart, line]);
         }}
       />
-      <CartPanel {...props} />
+      {props.cartFirst ? null : <CartPanel {...props} />}
     </div>
   );
 }
@@ -236,8 +239,10 @@ export function MenuPicker({
                       loading="lazy"
                     />
                   ) : null}
-                  {item.code ? <span className="menu-row-code">{item.code}</span> : null}
-                  <span className="menu-row-name">{item.name}</span>
+                  <span className="menu-row-name">
+                    {item.code ? <span className="menu-row-code">{item.code} </span> : null}
+                    {item.name}
+                  </span>
                   {item.dietaryTags.length > 0 ? (
                     <span className="muted">{item.dietaryTags.join(' · ')}</span>
                   ) : null}
