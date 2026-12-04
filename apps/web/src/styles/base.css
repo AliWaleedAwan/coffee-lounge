@@ -903,6 +903,22 @@ ul.stack {
   gap: var(--space-5);
   align-items: start;
 }
+/* Open bills, the bill, and the menu side by side, as on the old till. */
+.counter.counter-with-menu {
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: var(--space-4);
+}
+.counter-menu .composer {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 1200px) {
+  .counter.counter-with-menu {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+  .counter.counter-with-menu > :first-child {
+    grid-column: 1 / -1;
+  }
+}
 
 @media (max-width: 760px) {
   .counter {

@@ -5,8 +5,9 @@
  * `F4` cash, `F5` card, `Esc` closes a sheet or goes back to the list.
  */
 import { Decimal, money } from '@cl/shared';
+import { OrderPad } from '../../order/OrderPad.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
 import { Field } from '../../components/Field.tsx';
@@ -115,6 +116,12 @@ export function CounterScreen() {
     };
   }, []);
 
+  // Order and bill on one screen (owner's request, Dec 2026): items are added beside the bill
+  // until it is prepared for payment.
+  const orderHere =
+    permissions.has('orders.create') &&
+    bill.data?.invoice.status === 'open' &&
+    ['open', 'checkout_requested'].includes(bill.data.session.status);
   const activeId = items[activeIndex] ? `bill-${items[activeIndex].sessionId}` : undefined;
   return (
     <>
@@ -122,10 +129,10 @@ export function CounterScreen() {
       <OpenDrawer />
       <div className="section-head">
         <ShiftBar shift={shift.data?.shift ?? null} loaded={shift.isSuccess} />
-        {permissions.has('orders.create') ? <NewTakeaway /> : null}
+        {permissions.has('orders.create') ? <NewTakeaway onOpen={open} /> : null}
       </div>
       <TakeawayQueue enabled={permissions.has('orders.accept') && canPay} />
-      <div className="counter">
+      <div className={orderHere ? 'counter counter-with-menu' : 'counter'}>
         <section className="stack" aria-labelledby="open-bills">
           <h2 id="open-bills">Open tables</h2>
           <Field
@@ -236,17 +243,26 @@ export function CounterScreen() {
             <Loading label="Loading the bill" />
           )}
         </section>
+        {orderHere && bill.data ? (
+          <section className="stack counter-menu" aria-label="Add items">
+            <OrderPad
+              key={bill.data.session.id}
+              sessionId={bill.data.session.id}
+              orderType={bill.data.session.orderType}
+              scanning
+            />
+          </section>
+        ) : null}
       </div>
     </>
   );
 }
 
 /** A takeaway for a guest at the counter: opens it and goes to its order screen. */
-function NewTakeaway() {
+function NewTakeaway({ onOpen }: { onOpen: (sessionId: string) => void }) {
   const writes = useWritesAllowed();
-  const navigate = useNavigate();
   const create = useCommand<{ id: string }>((s) => {
-    void navigate(`/sessions/${s.id}`);
+    onOpen(s.id);
   });
   return (
     <div className="stack">

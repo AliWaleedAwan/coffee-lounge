@@ -93,7 +93,18 @@ describe('menu search and one-tap add (Dec 2026)', () => {
     id: 'i3',
     name: 'Plain Fries',
     code: '212',
-    variants: [{ ...cake.variants[0]!, id: 'v4', available: true }],
+    variants: [
+      {
+        ...cake.variants[0],
+        name: 'Regular',
+        price: '300.00',
+        promotionPrice: null,
+        unavailableReason: null,
+        isDefault: true,
+        id: 'v4',
+        available: true,
+      },
+    ],
   };
   const menu: MenuCategory[] = [
     { id: 'c1', name: 'Coffee', items: [latte, cake] },
