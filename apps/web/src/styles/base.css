@@ -177,6 +177,30 @@ form.stack,
   line-height: 1.45;
 }
 
+.banner {
+  position: relative;
+}
+.banner:has(.banner-close) {
+  padding-right: 3rem;
+}
+.banner-close {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.banner-close:hover,
+.banner-close:focus-visible {
+  background: rgb(0 0 0 / 12%);
+}
 .banner-info {
   background: var(--info-tint);
   color: var(--info-text);

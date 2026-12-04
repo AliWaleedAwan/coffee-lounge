@@ -4,6 +4,7 @@
  * reprint get a link to the jobs screen to retry or answer "Did it print?".
  */
 import { Link } from 'react-router';
+import { CloseButton, useDismissed } from '../../connection/Dismiss.tsx';
 import { usePrinterStatus } from './printing-api.ts';
 
 export function PrinterBanner({
@@ -16,8 +17,13 @@ export function PrinterBanner({
   canSetUp: boolean;
 }) {
   const status = usePrinterStatus(canSee);
+  const [isDismissed, dismiss] = useDismissed();
   if (!status.data) return null;
-  const troubled = status.data.printers.filter((p) => p.state !== 'ok' || p.uncertain > 0);
+  const keyOf = (p: { id: string; state: string; uncertain: number; lastError?: string | null }) =>
+    `printer:${p.id}:${p.state}:${String(p.uncertain)}:${p.lastError ?? ''}`;
+  const troubled = status.data.printers.filter(
+    (p) => (p.state !== 'ok' || p.uncertain > 0) && !isDismissed(keyOf(p)),
+  );
   return (
     <>
       {troubled.map((p) => (
@@ -45,6 +51,11 @@ export function PrinterBanner({
           ) : (
             'Tell a manager or the cashier.'
           )}
+          <CloseButton
+            onClose={() => {
+              dismiss(keyOf(p));
+            }}
+          />
         </div>
       ))}
       {status.data.kitchenPrinterMissing && canSetUp ? (

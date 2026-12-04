@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api/client.ts';
+import { CloseButton, useDismissed } from './Dismiss.tsx';
 
 interface BackupStatus {
   problem: string | null;
@@ -22,8 +23,11 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
     refetchInterval: 60_000,
     retry: false,
   });
+  const [isDismissed, dismiss] = useDismissed();
   const s = status.data;
   if (!s?.problem || !s.message) return null;
+  const key = `backup:${s.problem}:${s.message}`;
+  if (isDismissed(key)) return null;
   return (
     <div role="alert" className="banner banner-danger">
       <strong>{s.message}</strong>
@@ -33,6 +37,11 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
       ) : (
         'Tell the owner or manager.'
       )}
+      <CloseButton
+        onClose={() => {
+          dismiss(key);
+        }}
+      />
     </div>
   );
 }

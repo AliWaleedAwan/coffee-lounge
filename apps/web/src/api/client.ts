@@ -113,8 +113,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   }
   if (!res.ok) throw await errorFrom(res);
   connection.report({ type: 'api_ok' });
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  // 202 Accepted (Check now, Update now) and 204 have no body: reading one as JSON failed and
+  // showed "Something went wrong" for a request that had worked.
+  const text = await res.text();
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 /** A message fit to show under a form, from any error. */
