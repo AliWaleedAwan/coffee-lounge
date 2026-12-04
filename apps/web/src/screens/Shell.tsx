@@ -119,6 +119,44 @@ function DemoSwitch({ me }: { me: Me }) {
   );
 }
 
+interface DesktopBridge {
+  minimize?: () => void;
+  close?: () => void;
+}
+
+/** Only in the counter app: large Minimize and Close buttons. */
+function WindowControls() {
+  const bridge = (window as unknown as { coffeeLounge?: DesktopBridge }).coffeeLounge;
+  if (!bridge?.minimize || !bridge.close) return null;
+  const { minimize, close } = bridge;
+  return (
+    <span className="window-controls">
+      <button
+        type="button"
+        className="btn btn-secondary window-btn"
+        aria-label="Minimize"
+        title="Minimize"
+        onClick={() => {
+          minimize();
+        }}
+      >
+        —
+      </button>
+      <button
+        type="button"
+        className="btn btn-danger window-btn"
+        aria-label="Close the app"
+        title="Close"
+        onClick={() => {
+          if (window.confirm('Close Coffee Lounge on this PC? Orders and bills are kept.')) close();
+        }}
+      >
+        ✕
+      </button>
+    </span>
+  );
+}
+
 function Shell({ me }: { me: Me }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -159,6 +197,7 @@ function Shell({ me }: { me: Me }) {
         >
           Log out
         </button>
+        <WindowControls />
       </header>
       <div className="status-banners">
         <ConnectionBanner />

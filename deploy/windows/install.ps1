@@ -593,7 +593,7 @@ if (-not $SkipHostSettings) {
 
 # ------------------------------------------------------------------ 10. counter app settings (WINDOWS_DEPLOYMENT.md §10)
 Copy-Item $RootCa (Join-Path $desktopDir 'coffee-lounge-root.pem') -Force
-Write-Utf8NoBom (Join-Path $desktopDir 'desktop.json') (@{ serverUrl = 'https://127.0.0.1:8443'; caCertFile = 'coffee-lounge-root.pem'; fullscreen = $true; databaseService = $PgService; maintenanceFlag = $MaintenanceFlag } | ConvertTo-Json)
+Write-Utf8NoBom (Join-Path $desktopDir 'desktop.json') (@{ serverUrl = 'https://127.0.0.1:8443'; caCertFile = 'coffee-lounge-root.pem'; fullscreen = $false; databaseService = $PgService; maintenanceFlag = $MaintenanceFlag } | ConvertTo-Json)
 Set-RestrictedAcl -Path $desktopDir -Read @('*S-1-5-32-545') # Users: read only
 
 $counterExe = Join-Path $InstallDir 'desktop\CoffeeLounge.exe'

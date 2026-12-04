@@ -303,6 +303,8 @@ function createWindow(cfg: DesktopConfig | null): BrowserWindow {
     },
   });
   win.once('ready-to-show', () => {
+    // A normal window, maximized: the Windows taskbar stays reachable (owner, Dec 2026).
+    if (!(cfg?.fullscreen ?? false)) win.maximize();
     win.show();
   });
   win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
@@ -350,6 +352,14 @@ function defaultConfigFile(): string {
   }
   return join(app.getPath('userData'), 'desktop.json');
 }
+
+// Minimize or close only; a page can ask nothing else of the window.
+ipcMain.on('cl:window', (event, action: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return;
+  if (action === 'minimize') win.minimize();
+  else if (action === 'close') win.close();
+});
 
 ipcMain.on('cl:retry', (event) => {
   // Only the app's own unavailable screen may ask.

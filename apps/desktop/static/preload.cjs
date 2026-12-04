@@ -15,6 +15,13 @@ contextBridge.exposeInMainWorld(
     retryNow: () => {
       ipcRenderer.send('cl:retry');
     },
+    // Large Minimize and Close buttons in the app's own top bar (owner's request, Dec 2026).
+    minimize: () => {
+      ipcRenderer.send('cl:window', 'minimize');
+    },
+    close: () => {
+      ipcRenderer.send('cl:window', 'close');
+    },
     ...(window.location.protocol === 'file:'
       ? {
           onServices: (listener) => {

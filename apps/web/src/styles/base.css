@@ -1423,3 +1423,16 @@ kbd {
   justify-content: space-between;
   gap: var(--space-3);
 }
+
+/* The counter app's own Minimize and Close (Shell.tsx). */
+.window-controls {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-left: 0.5rem;
+}
+.window-btn {
+  min-width: 3.25rem;
+  min-height: 3rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
