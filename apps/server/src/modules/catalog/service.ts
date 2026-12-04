@@ -204,6 +204,8 @@ export interface ItemInput {
   name: string;
   description?: string | null | undefined;
   dietaryTags?: string[] | undefined;
+  /** The short code typed at the counter; unique among live items. */
+  code?: string | null | undefined;
   allowDineIn?: boolean | undefined;
   allowTakeaway?: boolean | undefined;
   allowDelivery?: boolean | undefined;
@@ -247,6 +249,18 @@ async function insertVariant(
 }
 
 /** The item, inside a transaction the caller holds (modules/products). */
+/** One live item per code, whatever the letter case. */
+async function codeFree(tx: Tx, code: string | null, itemId: string | null): Promise<void> {
+  if (!code) return;
+  const { rows } = await tx.query<{ name: string }>(
+    `SELECT name FROM cl.menu_items
+      WHERE lower(code) = lower($1) AND archived_at IS NULL AND ($2::bigint IS NULL OR id <> $2)`,
+    [code, itemId],
+  );
+  if (rows[0])
+    throw new AppError('VALIDATION_FAILED', `Code ${code} is already used by ${rows[0].name}`);
+}
+
 export async function createItemIn(
   tx: Tx,
   who: Who,
@@ -262,10 +276,11 @@ export async function createItemIn(
   );
   if (cat.length === 0)
     throw new AppError('VALIDATION_FAILED', 'That category does not exist or is archived');
+  await codeFree(tx, input.code ?? null, null);
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO cl.menu_items (category_id, name, description, dietary_tags, allow_dine_in,
-                                allow_takeaway, allow_delivery, sort)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id::text`,
+                                allow_takeaway, allow_delivery, sort, code)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`,
     [
       input.categoryId,
       input.name,
@@ -275,6 +290,7 @@ export async function createItemIn(
       input.allowTakeaway ?? true,
       input.allowDelivery ?? true,
       input.sort ?? 0,
+      input.code ?? null,
     ],
   );
   const id = rows[0]?.id ?? '';
@@ -335,6 +351,7 @@ export async function updateItem(
         if (cat.length === 0)
           throw new AppError('VALIDATION_FAILED', 'That category does not exist or is archived');
       }
+      if (input.code !== undefined) await codeFree(tx, input.code, id);
       const { rows } = await tx.query<{ version: number }>(
         `UPDATE cl.menu_items SET
             category_id    = COALESCE($2, category_id),
@@ -345,7 +362,8 @@ export async function updateItem(
             allow_takeaway = COALESCE($8, allow_takeaway),
             allow_delivery = COALESCE($9, allow_delivery),
             sort           = COALESCE($10, sort),
-            is_active      = COALESCE($11, is_active)
+            is_active      = COALESCE($11, is_active),
+            code           = CASE WHEN $12::boolean THEN $13 ELSE code END
           WHERE id = $1 RETURNING version`,
         [
           id,
@@ -359,6 +377,8 @@ export async function updateItem(
           input.allowDelivery ?? null,
           input.sort ?? null,
           input.isActive ?? null,
+          input.code !== undefined,
+          input.code ?? null,
         ],
       );
       if (input.modifierGroupIds) await setItemModifierGroups(tx, id, input.modifierGroupIds);
@@ -1075,6 +1095,7 @@ export async function readMenu(db: pg.Pool, options: MenuOptions) {
         name: string;
         description: string | null;
         dietary_tags: string[];
+        code: string | null;
         allow_dine_in: boolean;
         allow_takeaway: boolean;
         allow_delivery: boolean;
@@ -1083,7 +1104,7 @@ export async function readMenu(db: pg.Pool, options: MenuOptions) {
         is_active: boolean;
         version: number;
       }>(
-        `SELECT id::text, category_id::text, name, description, image_path, dietary_tags, allow_dine_in, allow_takeaway,
+        `SELECT id::text, category_id::text, name, description, image_path, dietary_tags, code, allow_dine_in, allow_takeaway,
               allow_delivery, sort, is_active, version
          FROM cl.menu_items WHERE archived_at IS NULL ${live ? 'AND is_active' : ''} ORDER BY sort, name, menu_items.id`,
       ),
@@ -1153,6 +1174,7 @@ export async function readMenu(db: pg.Pool, options: MenuOptions) {
     description: item.description,
     imageUrl: photoUrl(item.image_path),
     dietaryTags: item.dietary_tags,
+    code: item.code,
     allowDineIn: item.allow_dine_in,
     allowTakeaway: item.allow_takeaway,
     allowDelivery: item.allow_delivery,

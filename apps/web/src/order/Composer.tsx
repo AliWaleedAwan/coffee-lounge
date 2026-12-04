@@ -45,7 +45,59 @@ export function Composer(props: ComposerProps) {
   );
 }
 
-/** Menu categories and items; an item opens its sheet (size, choices, note, quantity). */
+/** Can this item go straight onto the order, with no size or choice to make? */
+export function quickLine(item: MenuItem): CartLine | null {
+  const sizes = item.variants.filter((v) => v.available);
+  const v = sizes.length === 1 ? sizes[0] : undefined;
+  if (!v || item.modifierGroups.some((g) => g.minSelect > 0)) return null;
+  return {
+    key: crypto.randomUUID(),
+    variantId: v.id,
+    itemName: item.name,
+    variantName: v.name,
+    optionIds: [],
+    optionNames: [],
+    notes: '',
+    qty: 1,
+    unitPrice: unitPrice(v, item.modifierGroups, []),
+  };
+}
+
+/** Items matching a search: an exact code first, then codes and names that contain it. */
+export function searchItems(categories: MenuCategory[], query: string): MenuItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const all = categories.flatMap((c) => c.items);
+  const exact = all.filter((i) => i.code?.toLowerCase() === q);
+  const rest = all.filter(
+    (i) =>
+      !exact.includes(i) &&
+      (i.name.toLowerCase().includes(q) || (i.code?.toLowerCase().startsWith(q) ?? false)),
+  );
+  return [...exact, ...rest].slice(0, 40);
+}
+
+const USE_KEY = 'cl.item-use';
+
+function readUse(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(USE_KEY) ?? '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function noteUse(itemId: string): void {
+  try {
+    const use = readUse();
+    use[itemId] = (use[itemId] ?? 0) + 1;
+    localStorage.setItem(USE_KEY, JSON.stringify(use));
+  } catch {
+    // the quick row just learns more slowly
+  }
+}
+
+/** Menu categories and items, with search (name or code) and a quick row of this device's most used. */
 export function MenuPicker({
   categories,
   onAdd,
@@ -60,25 +112,85 @@ export function MenuPicker({
 }) {
   const [open, setOpen] = useState<MenuItem | null>(null);
   const [category, setCategory] = useState(categories[0]?.id ?? '');
+  const [query, setQuery] = useState('');
+  const [use, setUse] = useState(readUse);
   const shown = categories.find((c) => c.id === category) ?? categories[0];
+  const found = searchItems(categories, query);
+  const all = categories.flatMap((c) => c.items);
+  const quick = all
+    .filter((i) => (use[i.id] ?? 0) > 0 && i.variants.some((v) => v.available))
+    .sort((a, b) => (use[b.id] ?? 0) - (use[a.id] ?? 0))
+    .slice(0, 8);
+  const add = (line: CartLine, item: MenuItem) => {
+    onAdd(line);
+    noteUse(item.id);
+    setUse(readUse());
+  };
+  const pick = (item: MenuItem) => {
+    const line = quickLine(item);
+    if (line) add(line, item);
+    else setOpen(item);
+  };
+  const list = query.trim() ? found : (shown?.items ?? []);
   return (
     <section className="stack" aria-label="Menu">
-      <div className="tabs" role="tablist" aria-label="Menu categories">
-        {categories.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            role="tab"
-            aria-selected={c.id === shown?.id}
-            onClick={() => {
-              setCategory(c.id);
-              setOpen(null);
-            }}
-          >
-            {c.name}
-          </button>
-        ))}
-      </div>
+      <input
+        type="search"
+        className="menu-search"
+        placeholder="Search by name or code, then Enter"
+        aria-label="Search the menu by name or code"
+        value={query}
+        disabled={disabled}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          const first = found[0];
+          const exact = first?.code?.toLowerCase() === query.trim().toLowerCase();
+          if (first && (exact || found.length === 1) && first.variants.some((v) => v.available)) {
+            pick(first);
+            setQuery('');
+          }
+        }}
+      />
+      {quick.length > 0 && !query.trim() ? (
+        <div className="quick-row" aria-label="Quick menu">
+          {quick.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="btn btn-secondary quick-chip"
+              disabled={disabled}
+              onClick={() => {
+                pick(item);
+              }}
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {query.trim() ? null : (
+        <div className="tabs" role="tablist" aria-label="Menu categories">
+          {categories.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={c.id === shown?.id}
+              onClick={() => {
+                setCategory(c.id);
+                setOpen(null);
+              }}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
       {open ? (
         <ItemSheet
           item={open}
@@ -87,13 +199,16 @@ export function MenuPicker({
             setOpen(null);
           }}
           onAdd={(line) => {
-            onAdd(line);
+            add(line, open);
             setOpen(null);
           }}
         />
       ) : (
         <ul className="menu-list" role="list">
-          {(shown?.items ?? []).map((item) => {
+          {query.trim() && list.length === 0 ? (
+            <li className="muted">Nothing matches “{query.trim()}”.</li>
+          ) : null}
+          {list.map((item) => {
             const available = item.variants.some((v) => v.available);
             const cheapest = item.variants.reduce<string | null>(
               (low, v) =>
@@ -102,8 +217,9 @@ export function MenuPicker({
                   : low,
               null,
             );
+            const oneTap = available && quickLine(item) !== null;
             return (
-              <li key={item.id}>
+              <li key={item.id} className="menu-row-wrap">
                 <button
                   type="button"
                   className="menu-row"
@@ -120,6 +236,7 @@ export function MenuPicker({
                       loading="lazy"
                     />
                   ) : null}
+                  {item.code ? <span className="menu-row-code">{item.code}</span> : null}
                   <span className="menu-row-name">{item.name}</span>
                   {item.dietaryTags.length > 0 ? (
                     <span className="muted">{item.dietaryTags.join(' · ')}</span>
@@ -132,6 +249,19 @@ export function MenuPicker({
                       : 'Unavailable right now'}
                   </span>
                 </button>
+                {oneTap ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary menu-row-add"
+                    aria-label={`Add one ${item.name}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      pick(item);
+                    }}
+                  >
+                    +
+                  </button>
+                ) : null}
               </li>
             );
           })}

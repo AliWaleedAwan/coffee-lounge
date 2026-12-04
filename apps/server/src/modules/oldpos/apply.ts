@@ -61,7 +61,23 @@ export async function applyMenuPlan(tx: Tx, who: Who, plan: MenuPlan): Promise<M
     const { rows: code } = item.barcode
       ? await tx.query('SELECT 1 FROM cl.barcodes WHERE code = $1', [item.barcode])
       : { rows: [] };
+    // The old till's code, if no other live item has it.
+    const { rows: taken } = item.code
+      ? await tx.query(
+          'SELECT 1 FROM cl.menu_items WHERE lower(code) = lower($1) AND archived_at IS NULL',
+          [item.code],
+        )
+      : { rows: [] };
+    const freeCode = item.code && taken.length === 0 ? item.code : null;
     if (same.length > 0 || code.length > 0) {
+      // Imported before codes were kept: give it its code now.
+      if (freeCode && same.length > 0) {
+        await tx.query(
+          `UPDATE cl.menu_items SET code = $3 WHERE category_id = $1 AND lower(name) = lower($2)
+              AND archived_at IS NULL AND code IS NULL`,
+          [categoryId, item.name, freeCode],
+        );
+      }
       result.alreadyThere += 1;
       continue;
     }
@@ -69,6 +85,7 @@ export async function applyMenuPlan(tx: Tx, who: Who, plan: MenuPlan): Promise<M
     const menu = await createItemIn(tx, who, {
       categoryId,
       name: item.name,
+      code: freeCode,
       variants: item.variants.map((v, i) => ({ ...v, isDefault: i === 0, sort: i })),
     });
     if (item.barcode) {

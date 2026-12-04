@@ -1436,3 +1436,37 @@ kbd {
   font-size: 1.25rem;
   font-weight: 700;
 }
+
+/* Menu search, quick row and one-tap add (Composer.tsx, owner's request Dec 2026). */
+.menu-search {
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: 1.05rem;
+}
+.quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.quick-chip {
+  min-height: 2.5rem;
+}
+.menu-row-wrap {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.menu-row-wrap > .menu-row {
+  flex: 1;
+}
+.menu-row-add {
+  min-width: 3rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.menu-row-code {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  min-width: 3ch;
+  opacity: 0.75;
+}

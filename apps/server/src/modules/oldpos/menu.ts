@@ -29,6 +29,8 @@ export interface PlannedItem {
   variants: PlannedVariant[];
   /** Set for a product sold by scanning; then there is exactly one variant. */
   barcode: string | null;
+  /** The old till's short key (1, 2, 3...), kept as the item code. */
+  code?: string | null;
   onSale: boolean;
 }
 
@@ -106,6 +108,7 @@ export function planMenu(products: readonly OldProduct[]): MenuPlan {
       name: itemName,
       variants: [{ name: 'Regular', price }],
       barcode: null,
+      code: /^[A-Za-z0-9-]{1,12}$/.test(code) ? code : null,
       onSale: p.inStock,
     });
   }

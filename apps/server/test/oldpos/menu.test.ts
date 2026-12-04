@@ -11,7 +11,7 @@ const p = (over: Partial<OldProduct>): OldProduct => ({
 });
 
 describe('the old POS products as a menu', () => {
-  it('drops the old till keys and keeps real barcodes as scannable products', () => {
+  it('keeps the old till keys as item codes and real barcodes as scannable products', () => {
     const plan = planMenu([
       p({}),
       p({ name: 'Pepsi Tin', barcode: '8964000101476', price: 120, category: 'Pepsi Drink' }),
@@ -22,6 +22,7 @@ describe('the old POS products as a menu', () => {
         name: 'Plain Fries',
         variants: [{ name: 'Regular', price: '250' }],
         barcode: null,
+        code: '1',
         onSale: true,
       },
       {
