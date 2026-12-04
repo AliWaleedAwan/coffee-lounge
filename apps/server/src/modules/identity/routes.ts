@@ -123,12 +123,10 @@ export async function identityRoutes(
         factsOf(request),
       );
       const base = shopBase(request, options.guestBaseUrl, options.customerPort);
-      return reply
-        .code(201)
-        .send({
-          ...result,
-          ...(base ? { setupUrl: `${base}/staff-setup?code=${result.code}` } : {}),
-        });
+      return reply.code(201).send({
+        ...result,
+        ...(base ? { setupUrl: `${base}/staff-setup?code=${result.code}` } : {}),
+      });
     },
   );
 
