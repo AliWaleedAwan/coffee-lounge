@@ -4,6 +4,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { connection, type ConnectionState } from './store.ts';
+import { clockFormat } from '../branding/clock.ts';
 
 export function useConnection(): ConnectionState {
   return useSyncExternalStore(connection.subscribe, connection.getSnapshot);
@@ -14,7 +15,7 @@ export function useWritesAllowed(): boolean {
   return useConnection().status === 'online';
 }
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const timeFormat = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function ConnectionBanner() {
   const state = useConnection();

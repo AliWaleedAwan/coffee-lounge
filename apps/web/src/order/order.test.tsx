@@ -9,7 +9,7 @@ import {
   type CartLine,
   type MenuCategory,
 } from './cart.ts';
-import { Composer } from './Composer.tsx';
+import { Composer, quickLine, searchItems } from './Composer.tsx';
 
 const milk = {
   id: 'g1',
@@ -86,6 +86,41 @@ const cake = {
   modifierGroups: [],
 };
 const categories: MenuCategory[] = [{ id: 'c1', name: 'Coffee', items: [latte, cake] }];
+
+describe('menu search and one-tap add (Dec 2026)', () => {
+  const fries = {
+    ...cake,
+    id: 'i3',
+    name: 'Plain Fries',
+    code: '212',
+    variants: [
+      {
+        ...cake.variants[0],
+        name: 'Regular',
+        price: '300.00',
+        promotionPrice: null,
+        unavailableReason: null,
+        isDefault: true,
+        id: 'v4',
+        available: true,
+      },
+    ],
+  };
+  const menu: MenuCategory[] = [
+    { id: 'c1', name: 'Coffee', items: [latte, cake] },
+    { id: 'c2', name: 'Snacks', items: [fries] },
+  ];
+  it('finds by name in any category, and an exact code first', () => {
+    expect(searchItems(menu, 'fri').map((i) => i.name)).toEqual(['Plain Fries']);
+    expect(searchItems(menu, '212').map((i) => i.name)).toEqual(['Plain Fries']);
+    expect(searchItems(menu, 'LAT').map((i) => i.name)).toEqual(['Latte']);
+    expect(searchItems(menu, '  ')).toEqual([]);
+  });
+  it('adds in one tap only an item with one size and no required choice', () => {
+    expect(quickLine(fries)).toMatchObject({ variantId: 'v4', qty: 1, unitPrice: '300.00' });
+    expect(quickLine(latte)).toBeNull();
+  });
+});
 
 describe('cart rules', () => {
   it('prices a unit as promotion price plus choices, and the cart as the sum', () => {

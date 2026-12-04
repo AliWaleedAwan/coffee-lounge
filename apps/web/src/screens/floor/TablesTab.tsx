@@ -13,7 +13,7 @@ import {
   type ManagedTable,
   type PrintedCode,
 } from './floor-api.ts';
-import { QrCode } from './qr.tsx';
+import { downloadQrPng, QrCode } from './qr.tsx';
 
 const AVAILABILITY = [
   { value: 'active', label: 'Active' },
@@ -308,6 +308,17 @@ export function QrSheet({
         >
           Print
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={baseUrl === null}
+          title="In the print window, choose Save as PDF as the printer"
+          onClick={() => {
+            window.print();
+          }}
+        >
+          Save as PDF
+        </button>
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Done
         </button>
@@ -319,7 +330,9 @@ export function QrSheet({
         </div>
       ) : (
         <p className="muted no-print">
-          Guests reach {baseUrl}. Print now: these codes are not shown again.
+          Guests reach {baseUrl}. Print now, save as PDF, or download each card as an image to
+          share: these codes are not shown again. Lost a card? Make codes for that table again; the
+          old card stops working.
         </p>
       )}
       <div className="qr-sheet">
@@ -331,6 +344,15 @@ export function QrSheet({
                 <strong>{c.label}</strong>
                 <span>Scan to see the menu and order</span>
               </figcaption>
+              <button
+                type="button"
+                className="btn btn-ghost no-print"
+                onClick={() => {
+                  void downloadQrPng(c.url ?? '', c.label);
+                }}
+              >
+                Download image
+              </button>
             </figure>
           ) : null,
         )}

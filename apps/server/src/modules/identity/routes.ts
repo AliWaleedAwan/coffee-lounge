@@ -3,6 +3,7 @@
  * Registered inside the staff API scope after registerStaffAuth.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { shopBase } from '../../platform/shop-address.ts';
 import type pg from 'pg';
 import { z } from 'zod';
 import type { Queryable } from '../../platform/db/pool.ts';
@@ -86,6 +87,9 @@ async function guarded<T>(
 export interface IdentityRouteOptions {
   pool: pg.Pool;
   secureCookies: boolean;
+  /** For the phone setup QR code: `http://<shop address>:8080` (floor routes, same rule). */
+  guestBaseUrl?: string | undefined;
+  customerPort?: number | undefined;
 }
 
 export async function identityRoutes(
@@ -118,7 +122,11 @@ export async function identityRoutes(
         body,
         factsOf(request),
       );
-      return reply.code(201).send(result);
+      const base = shopBase(request, options.guestBaseUrl, options.customerPort);
+      return reply.code(201).send({
+        ...result,
+        ...(base ? { setupUrl: `${base}/staff-setup?code=${result.code}` } : {}),
+      });
     },
   );
 
@@ -130,6 +138,19 @@ export async function identityRoutes(
       );
       return identity.registerDevice(pool, body.code, factsOf(request));
     });
+    setDeviceCookie(reply, token, secureCookies);
+    return reply.code(201).send(device);
+  });
+
+  // The counter PC itself: no code needed (identity service, registerThisPc).
+  app.get('/devices/this-pc', { config: { auth: 'public' } }, async (request) => ({
+    available: await identity.thisPcCanRegister(pool, request.ip),
+  }));
+
+  app.post('/devices/register-this-pc', { config: { auth: 'public' } }, async (request, reply) => {
+    const { token, device } = await guarded(registerThrottle, request, reply, () =>
+      identity.registerThisPc(pool, factsOf(request)),
+    );
     setDeviceCookie(reply, token, secureCookies);
     return reply.code(201).send(device);
   });

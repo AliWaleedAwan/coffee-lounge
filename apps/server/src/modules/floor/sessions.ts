@@ -464,6 +464,18 @@ export async function requestBill(
       { action: 'session.bill_request', entityType: 'dining_session', entityId: session.id },
     );
     await sessionChanged(tx, session);
+    // The bell on staff devices (owner's request, Dec 2026).
+    await publish(tx, {
+      type: 'session.bill_requested',
+      entityType: 'dining_session',
+      entityId: session.id,
+      topics: [
+        'floor',
+        'cashier',
+        `session:${session.id}`,
+        ...(session.table_id ? [`table:${session.table_id}`] : []),
+      ],
+    });
   }
   return { status: 'checkout_requested', requestedAt: rows[0]?.at.toISOString() ?? '' };
 }

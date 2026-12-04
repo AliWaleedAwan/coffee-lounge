@@ -1,11 +1,13 @@
 /** Devices (API.md §5: devices.manage): one-time registration codes, list, revoke. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QrCode } from './floor/qr.tsx';
 import { useState, type SubmitEvent } from 'react';
 import { api, messageOf } from '../api/client.ts';
 import type { DeviceInfo } from '../auth/session.ts';
 import { Field, SelectField } from '../components/Field.tsx';
 import { useWritesAllowed } from '../connection/ConnectionBanner.tsx';
 import { useSignedIn } from './Shell.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 interface ListedDevice extends DeviceInfo {
   lastSeenAt: string | null;
@@ -25,7 +27,7 @@ const OWNERSHIP_OPTIONS = [
 ] as const;
 
 const KIND_LABEL = Object.fromEntries(KIND_OPTIONS.map((o) => [o.value, o.label]));
-const time = new Intl.DateTimeFormat('en-GB', {
+const time = clockFormat({
   day: 'numeric',
   month: 'short',
   hour: '2-digit',
@@ -46,7 +48,7 @@ export function DevicesScreen() {
   const [ownership, setOwnership] = useState<string>('shop');
   const createCode = useMutation({
     mutationFn: () =>
-      api<{ code: string; expiresAt: string }>('/devices/registration-codes', {
+      api<{ code: string; expiresAt: string; setupUrl?: string }>('/devices/registration-codes', {
         method: 'POST',
         body: { deviceName: deviceName.trim(), kind, ownership },
       }),
@@ -112,6 +114,15 @@ export function DevicesScreen() {
               {createCode.data.code}
             </p>
             <p>Valid until {time.format(new Date(createCode.data.expiresAt))}, once.</p>
+            {createCode.data.setupUrl ? (
+              <div className="setup-qr">
+                <QrCode text={createCode.data.setupUrl} label="QR code to set up the phone" />
+                <p>
+                  <strong>Easiest:</strong> on the shop Wi-Fi, scan this with the phone&apos;s
+                  camera and follow the two steps. Or type the code above on the phone.
+                </p>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </section>

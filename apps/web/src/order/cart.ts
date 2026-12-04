@@ -37,6 +37,8 @@ export interface MenuItem {
   /** Relative to the API base (`menu-photos/…`); null without a photo. */
   imageUrl?: string | null;
   dietaryTags: string[];
+  /** The short code typed at the counter, if the item has one. */
+  code?: string | null;
   variants: MenuVariant[];
   modifierGroups: MenuGroup[];
 }

@@ -145,6 +145,31 @@ describe('building the menu', () => {
     expect(blank.status).toBe(400);
   });
 
+  it('gives an item a short code, unique whatever the case, shown on the menu (Dec 2026)', async () => {
+    const snacks = await newCategory('Snacks');
+    const fries = await newItem(snacks, 'Plain Fries', { code: '212' });
+    const clash = await send(owner, 'POST', '/menu/items', {
+      categoryId: snacks,
+      name: 'Masala Fries',
+      code: '212',
+      variants: [{ name: 'Regular', price: '350' }],
+    });
+    expect(clash.status).toBe(400);
+    expect(String(clash.body['detail'])).toContain('Plain Fries');
+    const bad = await send(owner, 'POST', '/menu/items', {
+      categoryId: snacks,
+      name: 'Loaded Fries',
+      code: '2 12',
+      variants: [{ name: 'Regular', price: '450' }],
+    });
+    expect(bad.status).toBe(400);
+    const { rows } = await fx.pool.query<{ code: string }>(
+      'SELECT code FROM cl.menu_items WHERE id = $1',
+      [fries.id],
+    );
+    expect(rows[0]?.code).toBe('212');
+  });
+
   it('accepts whole-rupee prices only (D-16)', async () => {
     const tea = await newCategory('Tea');
     const res = await send(owner, 'POST', '/menu/items', {

@@ -6,6 +6,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api/client.ts';
+import { CloseButton, useDismissed } from './Dismiss.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 interface BackupStatus {
   problem: string | null;
@@ -13,7 +15,7 @@ interface BackupStatus {
   since: string | null;
 }
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const timeFormat = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
   const status = useQuery({
@@ -22,8 +24,11 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
     refetchInterval: 60_000,
     retry: false,
   });
+  const [isDismissed, dismiss] = useDismissed();
   const s = status.data;
   if (!s?.problem || !s.message) return null;
+  const key = `backup:${s.problem}:${s.message}`;
+  if (isDismissed(key)) return null;
   return (
     <div role="alert" className="banner banner-danger">
       <strong>{s.message}</strong>
@@ -33,6 +38,11 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
       ) : (
         'Tell the owner or manager.'
       )}
+      <CloseButton
+        onClose={() => {
+          dismiss(key);
+        }}
+      />
     </div>
   );
 }

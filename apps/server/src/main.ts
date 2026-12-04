@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 /**
  * API service entry point (Windows service `coffeelounge-api`, WINDOWS_DEPLOYMENT.md §2).
  * Starts both listeners immediately; business routes answer 503 until startup checks pass,
@@ -23,6 +23,7 @@ import { BackupWatch } from './modules/backup/index.ts';
 import { SERVER_VERSION } from './platform/version.ts';
 import { webAppAvailable } from './platform/web-app.ts';
 import { registerCustomerRoutes } from './customer-routes.ts';
+import { staffSetupRoutes } from './platform/staff-setup.ts';
 import { registerStaffRoutes } from './staff-routes.ts';
 
 const RECHECK_MS = 5_000;
@@ -58,6 +59,7 @@ const health = new HealthMonitor({
   ...(config.BACKUP_DRIVE_PATH ? { backupDrivePath: config.BACKUP_DRIVE_PATH } : {}),
   ...(config.LOG_DIR ? { watchdogLogFile: join(config.LOG_DIR, 'pg-watchdog.log') } : {}),
   backup: new BackupWatch({
+    walGapFile: config.BACKUP_WAL_GAP_FILE,
     db: pool,
     driveRoot: config.BACKUP_DRIVE_PATH,
     publicKeyFile: config.BACKUP_PUBLIC_KEY_FILE,
@@ -125,6 +127,12 @@ const clockWatch = setInterval(() => {
   }
 }, CLOCK_SAMPLE_MS);
 
+staffSetupRoutes(customer, {
+  rootCertFile: config.STAFF_TLS_CERT
+    ? join(dirname(config.STAFF_TLS_CERT), 'coffee-lounge-root.pem')
+    : undefined,
+  staffPort: config.STAFF_PORT,
+});
 await customer.listen({ host: config.HOST, port: config.CUSTOMER_PORT });
 await staff.listen({ host: config.HOST, port: config.STAFF_PORT });
 if (!staffWebRoot) staff.log.warn({ webRoot }, 'staff web app not built; serving the API only');

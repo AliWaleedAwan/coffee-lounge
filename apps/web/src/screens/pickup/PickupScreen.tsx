@@ -10,12 +10,14 @@ import { api, messageOf } from '../../api/client.ts';
 import { HeldToast, useHeldAction } from '../../components/HeldAction.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { Loading } from '../../components/Loading.tsx';
+import { clockFormat } from '../../branding/clock.ts';
 
 interface PickupTicket {
   id: string;
   ticketNo: string;
   where: string;
   acceptedAt: string;
+  started: boolean;
   uncollected: boolean;
   lines: {
     orderLineId: string;
@@ -28,7 +30,7 @@ interface PickupTicket {
   }[];
 }
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function PickupScreen() {
   const client = useQueryClient();
@@ -48,6 +50,11 @@ export function PickupScreen() {
   const reprint = useMutation({
     mutationFn: (ticketId: string) =>
       api(`/tickets/${ticketId}/reprint`, { method: 'POST', body: {} }),
+  });
+  const start = useMutation({
+    mutationFn: (ticketId: string) =>
+      api(`/tickets/${ticketId}/start`, { method: 'POST', body: {} }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['pickup'] }),
   });
   const tickets = queue.data?.tickets ?? [];
   return (
@@ -77,6 +84,20 @@ export function PickupScreen() {
                 <span className="muted">
                   {t.ticketNo} · {time.format(new Date(t.acceptedAt))}
                 </span>
+                {t.started ? (
+                  <span className="chip chip-info">Preparing</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!writes || start.isPending}
+                    onClick={() => {
+                      start.mutate(t.id);
+                    }}
+                  >
+                    Accept and start <span className="visually-hidden">ticket {t.ticketNo}</span>
+                  </button>
+                )}
                 {t.uncollected ? (
                   <span className="chip chip-danger">Waiting over 30 min</span>
                 ) : null}

@@ -46,7 +46,10 @@ export async function settingsRoutes(
   // Every signed-in screen shows the shop's name in its colour.
   app.get('/branding', async () => {
     const b = await readBranding(pool);
-    return { shopName: b.shopName, primary: b.primary };
+    const { rows } = await pool.query<{ value: unknown }>(
+      `SELECT value FROM cl.system_settings WHERE key = 'display.clock_24h'`,
+    );
+    return { shopName: b.shopName, primary: b.primary, clock24h: rows[0]?.value === true };
   });
 
   app.get('/settings', { config: { permission: 'settings.manage' } }, async () =>
