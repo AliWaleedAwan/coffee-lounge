@@ -191,6 +191,7 @@ describe('owner settings (AT-130)', () => {
     expect((await staff(cashier, 'GET', '/branding')).body).toEqual({
       shopName: 'Coffee Lounge Gulberg',
       primary: '#1F4E79',
+      clock24h: false,
     });
     const stale = await staff(owner, 'PUT', '/settings/branding', { ...body, primary: '#1F4E79' });
     expect(stale.status).toBe(409);

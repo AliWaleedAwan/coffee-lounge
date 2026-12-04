@@ -1,6 +1,7 @@
 /** The rounds of a visit with their state, for staff and for the guest's status view. */
 import type { ReactNode } from 'react';
 import { rupees } from './cart.ts';
+import { clockFormat } from '../branding/clock.ts';
 
 export interface RoundLine {
   id: string;
@@ -60,7 +61,7 @@ const STATUS: Record<string, { text: string; chip: string }> = {
   expired: { text: 'Expired', chip: 'chip chip-info' },
 };
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function RoundList({
   rounds,

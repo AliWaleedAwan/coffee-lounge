@@ -22,6 +22,7 @@ import {
   useMovements,
   type ItemDetail,
 } from './inventory-api.ts';
+import { clockFormat } from '../../branding/clock.ts';
 
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const BASE_UNITS: readonly { value: BaseUnit; label: string }[] = [
@@ -903,10 +904,9 @@ function History({ item }: { item: ItemDetail }) {
                 <td>
                   {m.businessDate}
                   <div className="muted">
-                    {new Date(m.occurredAt).toLocaleTimeString('en-GB', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {clockFormat({ hour: '2-digit', minute: '2-digit' }).format(
+                      new Date(m.occurredAt),
+                    )}
                   </div>
                 </td>
                 <td>

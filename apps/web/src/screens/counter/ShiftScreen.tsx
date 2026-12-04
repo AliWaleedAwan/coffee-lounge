@@ -18,6 +18,7 @@ import { useSignedIn } from '../Shell.tsx';
 import { ApprovalFields, approvalReady, noApproval } from './Approval.tsx';
 import { useShift, useShifts, type Shift, type ShiftDetail } from './counter-api.ts';
 import { approve, useCommand } from './useCommand.ts';
+import { clockFormat } from '../../branding/clock.ts';
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -88,11 +89,7 @@ function Figures({ shift }: { shift: ShiftDetail }) {
     <section className="card stack" aria-labelledby="figures">
       <h2 id="figures">
         {shift.till} · {shift.cashier} · since{' '}
-        {new Date(shift.openedAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-        })}
+        {clockFormat({ hour: '2-digit', minute: '2-digit' }).format(new Date(shift.openedAt))}
       </h2>
       <dl className="totals">
         <dt>Opening float</dt>

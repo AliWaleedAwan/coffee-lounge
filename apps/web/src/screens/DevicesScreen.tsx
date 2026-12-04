@@ -6,6 +6,7 @@ import type { DeviceInfo } from '../auth/session.ts';
 import { Field, SelectField } from '../components/Field.tsx';
 import { useWritesAllowed } from '../connection/ConnectionBanner.tsx';
 import { useSignedIn } from './Shell.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 interface ListedDevice extends DeviceInfo {
   lastSeenAt: string | null;
@@ -25,7 +26,7 @@ const OWNERSHIP_OPTIONS = [
 ] as const;
 
 const KIND_LABEL = Object.fromEntries(KIND_OPTIONS.map((o) => [o.value, o.label]));
-const time = new Intl.DateTimeFormat('en-GB', {
+const time = clockFormat({
   day: 'numeric',
   month: 'short',
   hour: '2-digit',

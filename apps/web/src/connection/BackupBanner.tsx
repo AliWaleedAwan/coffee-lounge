@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api/client.ts';
 import { CloseButton, useDismissed } from './Dismiss.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 interface BackupStatus {
   problem: string | null;
@@ -14,7 +15,7 @@ interface BackupStatus {
   since: string | null;
 }
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const timeFormat = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
   const status = useQuery({

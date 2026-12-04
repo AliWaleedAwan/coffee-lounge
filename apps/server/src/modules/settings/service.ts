@@ -157,6 +157,14 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.number().int().min(1).max(120),
     editable: true,
   },
+  // Owner's request (Dec 2026): AM/PM or 24-hour times on every screen.
+  'display.clock_24h': {
+    label: 'Show times in 24-hour format',
+    group: 'Shop',
+    hint: 'Off: times show as 3:05 pm. On: 15:05',
+    schema: z.boolean(),
+    editable: true,
+  },
   // Owner's request (Nov 2026): the owner sets these; 0 is never. Read at every request.
   'security.logout_counter_minutes': {
     label: 'Counter PC and stock devices log out after',

@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, messageOf } from '../api/client.ts';
 import { UpdateCard } from './UpdateCard.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 export interface SystemHealth {
   api: 'ok' | 'degraded';
@@ -41,7 +42,7 @@ interface Row {
   note?: string;
 }
 
-const time = new Intl.DateTimeFormat('en-GB', {
+const time = clockFormat({
   day: 'numeric',
   month: 'short',
   hour: '2-digit',

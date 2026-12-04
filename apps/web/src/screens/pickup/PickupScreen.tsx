@@ -10,6 +10,7 @@ import { api, messageOf } from '../../api/client.ts';
 import { HeldToast, useHeldAction } from '../../components/HeldAction.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { Loading } from '../../components/Loading.tsx';
+import { clockFormat } from '../../branding/clock.ts';
 
 interface PickupTicket {
   id: string;
@@ -29,7 +30,7 @@ interface PickupTicket {
   }[];
 }
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function PickupScreen() {
   const client = useQueryClient();
