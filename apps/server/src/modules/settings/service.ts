@@ -3,8 +3,9 @@
  * a rule here; a change is checked, written with the row's version (a stale screen gets
  * 409), audited, and takes effect at once: the services read settings when they use them.
  *
- * The shop's time zone and business-day cutoff are shown but set at installation: moving
- * them would move every business date already written (D-22).
+ * The shop's time zone is shown but set at installation. The business-day start (owner's
+ * request, Dec 2026) the owner may move, but only between days: with no table, bill or cash
+ * shift open. Business dates already written keep their day; only what comes after moves.
  */
 import { brandColourProblem } from '@cl/shared';
 import { z } from 'zod';
@@ -52,9 +53,10 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
   'shop.business_day_cutoff': {
     label: 'Business day starts at',
     group: 'Shop',
-    hint: 'Set at installation: sales before this time count for the day before (D-22)',
+    hint: 'Sales before this time count for the day before, e.g. 03:00 for a day of 3 am to 3 am. Change it only when no table, bill or cash shift is open',
     schema: time,
-    editable: false,
+    editable: true,
+    financial: true,
   },
   'shop.business_hours': {
     label: 'Guests can order by QR',
@@ -221,6 +223,22 @@ export async function listSettings(db: Queryable) {
   };
 }
 
+/** Moving the start of the day in the middle of one would split it: only between days. */
+async function requireBetweenDays(tx: Tx): Promise<void> {
+  const { rows } = await tx.query<{ sessions: number; shifts: number }>(
+    `SELECT (SELECT count(*)::int FROM cl.dining_sessions
+              WHERE status IN ('open','checkout_requested','checkout_locked')) AS sessions,
+            (SELECT count(*)::int FROM cl.cash_shifts WHERE status = 'open') AS shifts`,
+  );
+  const open = rows[0];
+  if (open && (open.sessions > 0 || open.shifts > 0)) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Close the day first: ${String(open.sessions)} table or takeaway bills and ${String(open.shifts)} cash shifts are open. Then change when the business day starts.`,
+    );
+  }
+}
+
 export async function updateSetting(
   tx: Tx,
   who: Who,
@@ -233,6 +251,7 @@ export async function updateSetting(
   if (rule.financial && !can('settings.financial')) {
     throw new AppError('FORBIDDEN', `${rule.label} is the owner’s to change (settings.financial)`);
   }
+  if (key === 'shop.business_day_cutoff') await requireBetweenDays(tx);
   const parsed = rule.schema.safeParse(input.value);
   if (!parsed.success) {
     throw new AppError(

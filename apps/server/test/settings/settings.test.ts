@@ -240,4 +240,15 @@ describe('live operations for managers', () => {
     expect(after.find((i) => i['kind'] === 'stale_session')).toMatchObject({ acknowledged: true });
     expect((await staff(cashier, 'GET', '/operations')).status).toBe(403);
   });
+
+  it('the owner moves the start of the business day, but only between days (Dec 2026)', async () => {
+    expect((await setting('shop.business_day_cutoff'))['editable']).toBe(true);
+    // A bill is open (from the tests above): the day is not over, so it stays as it is.
+    const open = await staff(owner, 'POST', '/sessions/takeaway', {});
+    expect(open.status, JSON.stringify(open.body)).toBeLessThan(300);
+    const refused = await change('shop.business_day_cutoff', '03:00');
+    expect(refused.status).toBe(400);
+    expect(String(refused.body['detail'])).toContain('Close the day first');
+    expect((await setting('shop.business_day_cutoff'))['value']).toBe('04:00');
+  });
 });
