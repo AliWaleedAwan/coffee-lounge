@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
 import { authOf, factsOf } from '../identity/index.ts';
+import { writeAudit } from '../../platform/audit.ts';
 import { withTransaction } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { shopTimeZone } from '../../platform/settings.ts';
@@ -104,6 +105,45 @@ export async function oldPosRoutes(
       [normal],
     );
     return { customer: rows[0] ?? null };
+  });
+
+  /** A new customer, added by staff (owner's request, Dec 2026); one per mobile number. */
+  app.post('/customers', { config: { permission: 'delivery.create' } }, async (request, reply) => {
+    const body = parseInput(
+      z
+        .object({
+          mobile: z.string().max(30),
+          name: z.string().trim().min(1).max(60),
+          location: z.string().trim().max(300).optional(),
+        })
+        .strict(),
+      request.body,
+    );
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile) throw new AppError('VALIDATION_FAILED', 'Enter a mobile number like 03001234567');
+    const location = body.location ? body.location : null;
+    const created = await withTransaction(pool, async (tx) => {
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO cl.customers (mobile, name, location) VALUES ($1, $2, $3)
+         ON CONFLICT (mobile) DO NOTHING RETURNING id::text`,
+        [mobile, body.name.replace(/\s+/g, ' '), location],
+      );
+      const row = rows[0];
+      if (!row)
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'A customer with this mobile number is already saved. Search for it above.',
+        );
+      // Who added whom; the personal details stay in the customer record only.
+      await writeAudit(tx, whoOf(request), {
+        action: 'customer.create',
+        entityType: 'customer',
+        entityId: row.id,
+      });
+      return row;
+    });
+    reply.code(201);
+    return { id: created.id, mobile };
   });
 
   // ------------------------------------------------------------ old sales (history)
