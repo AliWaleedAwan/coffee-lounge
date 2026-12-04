@@ -420,7 +420,7 @@ function BrandingForm({ branding }: { branding: Branding }) {
           aria-hidden="true"
           style={valid ? { background: form.primary } : undefined}
         >
-          Send order
+          Button preview
         </span>
       </div>
       {save.isError ? (
