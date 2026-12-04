@@ -6,13 +6,17 @@ import { ME_KEY } from '../auth/session.ts';
 import { connection } from '../connection/store.ts';
 import { invalidateAll, invalidateForHint } from './invalidate.ts';
 import { LiveClient } from './live-client.ts';
+import { notices } from './notifications.ts';
 
 export function LiveUpdates() {
   const client = useQueryClient();
   useEffect(() => {
     const live = new LiveClient({
       url: `${API_BASE}/events`,
-      onHint: (hint) => void invalidateForHint(client, hint.topics),
+      onHint: (hint) => {
+        notices.add(hint);
+        void invalidateForHint(client, hint.topics);
+      },
       onResync: () => void invalidateAll(client),
       onOpen: () => {
         connection.report({ type: 'stream_open' });

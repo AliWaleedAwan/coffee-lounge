@@ -3,6 +3,7 @@
  * navigation built from permissions, and the live-update stream.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell } from '../live/Bell.tsx';
 import { createContext, use, type ReactNode } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client.ts';
@@ -178,6 +179,7 @@ function Shell({ me }: { me: Me }) {
         <span className="chip chip-info">{me.device.name}</span>
         <span className="topbar-spacer" />
         <DemoSwitch me={me} />
+        <Bell />
         <span className="topbar-user">
           {me.user.name} · {roleLabel(me)}
         </span>
