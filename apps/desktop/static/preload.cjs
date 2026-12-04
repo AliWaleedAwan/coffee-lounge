@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld(
     close: () => {
       ipcRenderer.send('cl:window', 'close');
     },
+    // The printers Windows shows the signed-in user: the server's own account often sees none.
+    listPrinters: () => ipcRenderer.invoke('cl:printers'),
     ...(window.location.protocol === 'file:'
       ? {
           onServices: (listener) => {

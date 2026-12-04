@@ -361,6 +361,12 @@ ipcMain.on('cl:window', (event, action: unknown) => {
   else if (action === 'close') win.close();
 });
 
+// Names only, of the printers this Windows user has: for the Hardware screen's list.
+ipcMain.handle('cl:printers', async (event) => {
+  const printers = await event.sender.getPrintersAsync();
+  return printers.map((p) => ({ name: p.name, description: p.description }));
+});
+
 ipcMain.on('cl:retry', (event) => {
   // Only the app's own unavailable screen may ask.
   if (!event.senderFrame?.url.startsWith(STATIC_URL)) return;

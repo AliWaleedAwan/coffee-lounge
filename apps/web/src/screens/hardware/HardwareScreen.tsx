@@ -4,6 +4,7 @@
  * which printer takes kitchen tickets and receipts, and a test print (W-4). The scanner is a
  * USB keyboard, so there is nothing to install: the test box shows what it sends.
  */
+import { useQuery } from '@tanstack/react-query';
 import { useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react';
 import { messageOf } from '../../api/client.ts';
 import { CheckField, Field, SelectField } from '../../components/Field.tsx';
@@ -266,10 +267,34 @@ function Printers() {
   );
 }
 
+interface AppPrinter {
+  name: string;
+  description: string;
+}
+
+/** Only in the counter app: the printers this Windows user has. */
+function useAppPrinters() {
+  const bridge = (
+    window as unknown as { coffeeLounge?: { listPrinters?: () => Promise<AppPrinter[]> } }
+  ).coffeeLounge;
+  const list = bridge?.listPrinters;
+  return useQuery({
+    queryKey: ['hardware', 'app-printers'],
+    queryFn: () => (list ? list() : Promise.resolve([])),
+    enabled: Boolean(list),
+    retry: false,
+  });
+}
+
 function NewPrinter() {
   const writes = useWritesAllowed();
   const detected = useDetectedQueues();
-  const queues = detected.data?.supported ? detected.data.queues : [];
+  const local = useAppPrinters();
+  // What the server found, and what the counter app sees as this Windows user, once each.
+  const queues = [
+    ...(detected.data?.supported ? detected.data.queues : []),
+    ...(local.data ?? []).map((p) => ({ name: p.name, port: p.description || 'this PC' })),
+  ].filter((q, i, all) => all.findIndex((x) => x.name === q.name) === i);
   const [name, setName] = useState('');
   const [connection, setConnection] = useState<string>('spooler');
   const [address, setAddress] = useState('');
@@ -337,9 +362,9 @@ function NewPrinter() {
               }}
             />
           ) : null}
-          {detected.data?.supported && queues.length === 0 ? (
+          {(detected.data?.supported || local.data) && queues.length === 0 ? (
             <div role="status" className="banner banner-warning">
-              {'problem' in detected.data && detected.data.problem
+              {detected.data && 'problem' in detected.data && detected.data.problem
                 ? detected.data.problem
                 : 'Windows has no printers yet. Install the printer in Windows first: Settings, Devices, Printers & scanners. Then press Look again.'}
             </div>
@@ -348,9 +373,10 @@ function NewPrinter() {
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={detected.isFetching}
+              disabled={detected.isFetching || local.isFetching}
               onClick={() => {
                 void detected.refetch();
+                void local.refetch();
               }}
             >
               Look again
