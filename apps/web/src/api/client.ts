@@ -126,6 +126,10 @@ export function messageOf(error: unknown): string {
     if (error.code === 'RATE_LIMITED' && error.retryAfterSeconds !== null) {
       return `${error.message} (about ${Math.ceil(error.retryAfterSeconds / 60)} min)`;
     }
+    // Refused: say who can do it, so a waiter or cashier knows whom to ask (owner, Dec 2026).
+    if (error.code === 'FORBIDDEN' && !/owner|manager/i.test(error.message)) {
+      return `${error.message} A manager or the owner can do this: ask them, or ask them to give you the permission.`;
+    }
     return error.message;
   }
   return 'Something went wrong. Please try again.';
