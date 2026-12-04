@@ -1486,3 +1486,15 @@ kbd {
   min-width: 3ch;
   opacity: 0.75;
 }
+
+/* Phone setup QR code (DevicesScreen). */
+.setup-qr {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.setup-qr .qr {
+  width: 200px;
+  height: 200px;
+}

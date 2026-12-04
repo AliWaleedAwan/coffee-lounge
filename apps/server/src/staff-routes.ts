@@ -53,7 +53,12 @@ export async function registerStaffRoutes(
   app: FastifyInstance,
   deps: StaffRouteDeps,
 ): Promise<void> {
-  await registerStaffIdentity(app, { pool: deps.pool, secureCookies: deps.secureCookies });
+  await registerStaffIdentity(app, {
+    pool: deps.pool,
+    secureCookies: deps.secureCookies,
+    guestBaseUrl: deps.guestBaseUrl,
+    customerPort: deps.customerPort,
+  });
   await liveRoutes(app, { pool: deps.pool, hub: deps.hub, ...deps.live });
   await systemRoutes(app, {
     health: deps.health,

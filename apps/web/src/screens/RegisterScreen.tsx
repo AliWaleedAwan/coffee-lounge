@@ -5,7 +5,7 @@
  */
 import { savedBranding } from '../branding/brand.ts';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { api, messageOf } from '../api/client.ts';
 import { Field } from '../components/Field.tsx';
@@ -13,7 +13,10 @@ import type { DeviceInfo } from '../auth/session.ts';
 
 export function RegisterScreen() {
   const navigate = useNavigate();
-  const [code, setCode] = useState('');
+  // From the phone setup QR code (owner's request, Dec 2026): the code comes in the link.
+  const linked = new URLSearchParams(window.location.search).get('code') ?? '';
+  const [code, setCode] = useState(/^\d{8}$/.test(linked) ? linked : '');
+  const tried = useRef(false);
   const register = useMutation({
     mutationFn: (value: string) =>
       api<DeviceInfo>('/devices/register', { method: 'POST', body: { code: value } }),
@@ -32,6 +35,11 @@ export function RegisterScreen() {
       void navigate('/login', { replace: true });
     },
   });
+  useEffect(() => {
+    if (tried.current || !/^\d{8}$/.test(linked)) return;
+    tried.current = true;
+    register.mutate(linked);
+  }, [linked, register]);
   const valid = /^\d{8}$/.test(code);
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();

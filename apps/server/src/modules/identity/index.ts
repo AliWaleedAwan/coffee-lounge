@@ -25,6 +25,8 @@ export {
 export interface StaffIdentityOptions {
   pool: pg.Pool;
   secureCookies: boolean;
+  guestBaseUrl?: string | undefined;
+  customerPort?: number | undefined;
 }
 
 /**
