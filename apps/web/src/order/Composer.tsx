@@ -83,7 +83,7 @@ export function searchItems(categories: MenuCategory[], query: string): MenuItem
 
 const USE_KEY = 'cl.item-use';
 
-function readUse(): Record<string, number> {
+export function readUse(): Record<string, number> {
   try {
     return JSON.parse(localStorage.getItem(USE_KEY) ?? '{}') as Record<string, number>;
   } catch {
@@ -91,7 +91,7 @@ function readUse(): Record<string, number> {
   }
 }
 
-function noteUse(itemId: string): void {
+export function noteUse(itemId: string): void {
   try {
     const use = readUse();
     use[itemId] = (use[itemId] ?? 0) + 1;
@@ -368,7 +368,7 @@ export function CartPanel({
   );
 }
 
-function ItemSheet({
+export function ItemSheet({
   item,
   onAdd,
   onCancel,

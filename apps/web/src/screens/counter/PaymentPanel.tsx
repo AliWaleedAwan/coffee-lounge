@@ -78,11 +78,7 @@ export function PaymentPanel({
     writes &&
     !pay.isPending &&
     amountOk &&
-    (method === 'cash'
-      ? tenderedOk
-      : transfer
-        ? reference.trim() !== '' && seen
-        : true);
+    (method === 'cash' ? tenderedOk : transfer ? reference.trim() !== '' && seen : true);
 
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();

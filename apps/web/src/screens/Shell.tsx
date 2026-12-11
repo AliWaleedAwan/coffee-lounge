@@ -5,7 +5,7 @@
 import { clearDismissed } from '../connection/Dismiss.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from '../live/Bell.tsx';
-import { createContext, use, type ReactNode } from 'react';
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client.ts';
 import { permissionSet, recentUsers, roleLabel, useMe, type Me } from '../auth/session.ts';
@@ -174,13 +174,22 @@ function Shell({ me }: { me: Me }) {
     },
   });
 
+  const location = useLocation();
+  // The till fills the screen; the menu waits in a drop-down, closed (Dec 2026).
+  const till = location.pathname === '/pos';
   return (
-    <div className="shell">
+    <div className={till ? 'shell shell-till' : 'shell'}>
       <header className="topbar">
+        {till ? <MenuDropdown areas={areas} /> : null}
         <span className="brand-mark">{branding.shopName}</span>
         <span className="chip chip-info">{me.device.name}</span>
         <span className="topbar-spacer" />
         <DemoSwitch me={me} />
+        {permissions.has('payments.collect') && !till ? (
+          <NavLink className="btn btn-primary" to="/pos">
+            Cashier screen
+          </NavLink>
+        ) : null}
         <Bell />
         <span className="topbar-user">
           {me.user.name} · {roleLabel(me)}
@@ -213,18 +222,65 @@ function Shell({ me }: { me: Me }) {
         />
       </div>
       <div className="shell-body">
-        <nav className="nav" aria-label="Main">
-          {areas.map((area) => (
-            <NavLink key={area.id} to={area.path}>
-              {area.label}
-            </NavLink>
-          ))}
-        </nav>
+        {till ? null : (
+          <nav className="nav" aria-label="Main">
+            {areas.map((area) => (
+              <NavLink key={area.id} to={area.path}>
+                {area.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <main className="main" id="main">
           <Outlet />
         </main>
       </div>
       <LiveUpdates />
+    </div>
+  );
+}
+
+/** On the till: the menu in a drop-down, closed until opened; a click elsewhere closes it. */
+function MenuDropdown({ areas }: { areas: Area[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+    };
+  }, [open]);
+  return (
+    <div className="menu-dropdown" ref={box}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        ☰ Menu
+      </button>
+      {open ? (
+        <nav className="menu-dropdown-list card" aria-label="Main">
+          {areas.map((area) => (
+            <NavLink
+              key={area.id}
+              to={area.path}
+              onClick={() => {
+                setOpen(false);
+              }}
+            >
+              {area.label}
+            </NavLink>
+          ))}
+        </nav>
+      ) : null}
     </div>
   );
 }
