@@ -107,6 +107,23 @@ A 15-year-old iMac may lose its clock setting after power cuts if its internal c
 - If anything then fails (copying, migrations, starting, the health checks), it **rolls back by itself**: the previous program files, the database recreated from the pre-upgrade dump, the old version started and its health checked, and the log says `ROLLED BACK`.
 - Rehearsed in Windows CI on every build: an upgrade with one more migration; the refusal with a shift open; a failing migration rolled back to the version and data from before.
 
+## 7a. When the disk fills up (Dec 2026)
+
+`setup\disk-report.ps1` (shipped in the Program folder) measures every place Coffee Lounge
+writes: the database and its change log (`pg_wal`), the copy of the last version kept for undo,
+the database copy made before each update, update downloads, logs, uploaded files, the counter
+app's cache, Windows' temp folder and the backup drive. It only reads. Run it twice, a day apart;
+the line that grows is the cause:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\CoffeeLounge\setup\disk-report.ps1" -Save
+```
+
+Use the Program folder chosen at install if it is not the default. Known causes:
+the change log grows when the backup drive is unplugged (capped at about 1 GB, then a full backup
+is taken when the drive is back); a backup "drive" that is a folder on the Windows disk fills that
+disk with backups (use a USB drive or a second disk).
+
 ## 8. Uninstall
 
 Removes services and program files. **Keeps** `C:\ProgramData\CoffeeLounge` (database, logs, files) and the backup drive unless the owner explicitly chooses "remove data" and types the shop name to confirm.
