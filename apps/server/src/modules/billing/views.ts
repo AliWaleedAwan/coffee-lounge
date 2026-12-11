@@ -10,7 +10,11 @@ import { readBill } from './invoices.ts';
 export async function openBills(db: Queryable, auth: Pick<StaffAuth, 'user' | 'permissions'>) {
   const grant = auth.permissions.get('invoices.read');
   const own = grant !== undefined && grant.scopes !== 'all';
-  const { rows } = await db.query<{ id: string; checkout_requested_at: Date | null; opened_at: Date }>(
+  const { rows } = await db.query<{
+    id: string;
+    checkout_requested_at: Date | null;
+    opened_at: Date;
+  }>(
     `SELECT s.id::text, s.checkout_requested_at, s.opened_at FROM cl.dining_sessions s
       WHERE s.status IN ('open','checkout_requested','checkout_locked')
         -- Counter-QR orders wait in the takeaway queue until they are paid and accepted.
