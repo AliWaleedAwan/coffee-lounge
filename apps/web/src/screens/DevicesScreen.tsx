@@ -1,6 +1,7 @@
 /** Devices (API.md §5: devices.manage): one-time registration codes, list, revoke. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QrCode } from './floor/qr.tsx';
+import { ConnectGuide } from './devices/ConnectGuide.tsx';
 import { useState, type SubmitEvent } from 'react';
 import { api, messageOf } from '../api/client.ts';
 import type { DeviceInfo } from '../auth/session.ts';
@@ -70,10 +71,12 @@ export function DevicesScreen() {
   return (
     <>
       <h1>Devices</h1>
+      <ConnectGuide />
       <section className="card stack" aria-labelledby="new-code">
-        <h2 id="new-code">Register a new device</h2>
+        <h2 id="new-code">Step 2: make a code for the new device</h2>
         <p className="muted">
-          Create a code here, then open the app on the new device and enter it within 10 minutes.
+          The code works once, for 10 minutes. Scan its QR code with the phone, or type the code in
+          the app on the device.
         </p>
         <form className="stack" onSubmit={submit} noValidate>
           <Field
@@ -118,8 +121,8 @@ export function DevicesScreen() {
               <div className="setup-qr">
                 <QrCode text={createCode.data.setupUrl} label="QR code to set up the phone" />
                 <p>
-                  <strong>Easiest:</strong> on the shop Wi-Fi, scan this with the phone&apos;s
-                  camera and follow the two steps. Or type the code above on the phone.
+                  <strong>Step 3:</strong> with the phone on the shop Wi-Fi, scan this with its
+                  camera and tap the two buttons on the page that opens.
                 </p>
               </div>
             ) : null}

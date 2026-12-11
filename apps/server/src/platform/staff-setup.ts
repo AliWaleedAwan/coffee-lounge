@@ -33,13 +33,15 @@ a.btn{display:block;text-align:center;padding:14px;border-radius:10px;background
 .muted{color:#6b5d55;font-size:.95rem}
 </style></head><body><main>
 <h1>Set up this phone for staff</h1>
+<p class="muted">Two taps. Keep this phone on the shop Wi-Fi.</p>
 <ol>
 ${
   hasCert
-    ? `<li><strong>Install the shop certificate</strong> (once per phone).
+    ? `<li><strong>Install the shop certificate</strong> (only the first time on this phone; already done? go to step 2).
 <a class="btn" href="/staff-cert">Download the certificate</a>
 <span class="muted"><b>Android:</b> Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate → choose the file.<br>
-<b>iPhone:</b> open this page in Safari. After the download: Settings → General → VPN &amp; Device Management → install; then General → About → Certificate Trust Settings → turn it on.</span></li>`
+<b>iPhone:</b> open this page in Safari. After the download: Settings → General → VPN &amp; Device Management → install; then General → About → Certificate Trust Settings → turn it on.<br>
+Videos: <a href="https://www.youtube.com/results?search_query=android+install+CA+certificate+from+file">Android</a> · <a href="https://www.youtube.com/results?search_query=iphone+install+and+trust+certificate+profile">iPhone</a></span></li>`
     : ''
 }
 <li><strong>Open the staff app.</strong> It registers this phone by itself.

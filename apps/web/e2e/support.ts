@@ -39,7 +39,19 @@ export async function logIn(page: Page, username: string, password: string): Pro
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  // A cashier starts on the till, where the menu is a closed drop-down (Dec 2026).
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Main' })
+      .or(page.getByRole('button', { name: '☰ Menu' })),
+  ).toBeVisible();
+}
+
+/** Opens an area from the side menu, or from the till's drop-down menu. */
+export async function openArea(page: Page, name: string): Promise<void> {
+  const dropdown = page.getByRole('button', { name: '☰ Menu' });
+  if (await dropdown.isVisible()) await dropdown.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
 }
 
 export async function navLabels(page: Page): Promise<string[]> {

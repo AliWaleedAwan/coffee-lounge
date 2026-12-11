@@ -9,6 +9,7 @@
  * Complete sends what is new, prepares the bill, applies the discount and takes the payment in
  * one press. Keys: F2 complete (cash), F4 pending orders, F8 send to kitchen, / search.
  */
+import { Field } from '../../components/Field.tsx';
 import { Decimal, money } from '@cl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -1115,29 +1116,25 @@ function CompleteDialog({
         ))}
       </div>
       {method === 'cash' ? (
-        <label className="field">
-          <span>Paid by the customer (Rs)</span>
-          <input
-            inputMode="decimal"
-            placeholder={money.format(payable)}
-            aria-invalid={!givenOk}
-            value={given}
-            onChange={(e) => {
-              setGiven(e.target.value);
-            }}
-          />
-        </label>
+        <Field
+          label="Paid by the customer (Rs)"
+          inputMode="decimal"
+          placeholder={money.format(payable)}
+          aria-invalid={!givenOk}
+          value={given}
+          onChange={(e) => {
+            setGiven(e.target.value);
+          }}
+        />
       ) : (
-        <label className="field">
-          <span>Reference {transfer ? '(from the app or bank)' : '(optional)'}</span>
-          <input
-            value={reference}
-            maxLength={60}
-            onChange={(e) => {
-              setReference(e.target.value);
-            }}
-          />
-        </label>
+        <Field
+          label={`Reference ${transfer ? '(from the app or bank)' : '(optional)'}`}
+          value={reference}
+          maxLength={60}
+          onChange={(e) => {
+            setReference(e.target.value);
+          }}
+        />
       )}
       <p className={remaining.gt(0) ? 'pos-short' : ''}>
         {remaining.gt(0)
@@ -1232,16 +1229,14 @@ function PayDialog({
             </button>
           ))}
       </div>
-      <label className="field">
-        <span>Reference {transfer ? '(from the app or bank)' : '(optional)'}</span>
-        <input
-          value={reference}
-          maxLength={60}
-          onChange={(e) => {
-            setReference(e.target.value);
-          }}
-        />
-      </label>
+      <Field
+        label={`Reference ${transfer ? '(from the app or bank)' : '(optional)'}`}
+        value={reference}
+        maxLength={60}
+        onChange={(e) => {
+          setReference(e.target.value);
+        }}
+      />
       {error ? (
         <div role="alert" className="banner banner-danger">
           {error}
@@ -1277,16 +1272,14 @@ function VoidDialog({
         Items not made yet are cancelled and the order is closed. Items already made can't be voided
         here; a manager voids them as waste on Bills &amp; payments.
       </p>
-      <label className="field">
-        <span>Reason</span>
-        <input
-          value={reason}
-          maxLength={200}
-          onChange={(e) => {
-            setReason(e.target.value);
-          }}
-        />
-      </label>
+      <Field
+        label="Reason"
+        value={reason}
+        maxLength={200}
+        onChange={(e) => {
+          setReason(e.target.value);
+        }}
+      />
       <button
         type="button"
         className="btn btn-danger"
