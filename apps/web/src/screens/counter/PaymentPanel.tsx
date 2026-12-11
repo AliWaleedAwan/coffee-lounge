@@ -79,7 +79,7 @@ export function PaymentPanel({
     !pay.isPending &&
     amountOk &&
     (method === 'cash'
-      ? tenderedOk && shift !== null
+      ? tenderedOk
       : transfer
         ? reference.trim() !== '' && seen
         : true);
@@ -137,7 +137,11 @@ export function PaymentPanel({
       />
       {method === 'cash' ? (
         <>
-          {shift === null ? <OpenShiftHere /> : null}
+          {shift === null ? (
+            <p className="muted">
+              No cash shift is open: this payment opens one with Rs 0 in the drawer.
+            </p>
+          ) : null}
           <Field
             ref={focusRef}
             label="Cash received"
@@ -204,44 +208,6 @@ export function PaymentPanel({
           ? 'Sending…'
           : `Take ${rupees(amountOk ? money.format(new Decimal(value)) : due)} by ${label.toLowerCase()}`}
       </button>
-    </form>
-  );
-}
-
-/**
- * Cash needs an open cash shift (the till's float is counted first). Opening it here, where
- * the cashier is, instead of only at the top of the screen (owner's report, Dec 2026).
- */
-function OpenShiftHere() {
-  const [float, setFloat] = useState('');
-  const open = useCommand();
-  const ok = /^\d{1,9}(\.\d{1,2})?$/.test(float.trim());
-  return (
-    <form
-      className="banner banner-warning stack"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ok && !open.isPending)
-          open.mutate({ path: '/cash-shifts', body: { openingFloat: float.trim() } });
-      }}
-    >
-      <strong>Open the cash shift to take cash.</strong>
-      <span>Count the cash in the drawer and enter it (0 if empty), then take the payment.</span>
-      <div className="row">
-        <Field
-          label="Cash in the drawer now (Rs)"
-          inputMode="decimal"
-          value={float}
-          onChange={(e) => {
-            setFloat(e.target.value);
-          }}
-        />
-        <button type="submit" className="btn btn-primary" disabled={!ok || open.isPending}>
-          {open.isPending ? 'Opening…' : 'Open shift'}
-        </button>
-      </div>
-      {open.isError ? <span role="alert">{messageOf(open.error)}</span> : null}
     </form>
   );
 }

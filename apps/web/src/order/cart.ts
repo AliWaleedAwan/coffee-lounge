@@ -113,3 +113,18 @@ export function roundBody(lines: readonly CartLine[]) {
     })),
   };
 }
+
+/**
+ * Adds a line to the cart. The same size with the same choices and no note raises that line's
+ * quantity instead of adding a second line (owner's request, Dec 2026).
+ */
+export function addToCart(cart: readonly CartLine[], line: CartLine): CartLine[] {
+  const same = (c: CartLine) =>
+    c.variantId === line.variantId &&
+    !c.notes.trim() &&
+    !line.notes.trim() &&
+    [...c.optionIds].sort().join() === [...line.optionIds].sort().join();
+  const i = cart.findIndex(same);
+  if (i < 0) return [...cart, line];
+  return cart.map((c, j) => (j === i ? { ...c, qty: c.qty + line.qty } : c));
+}

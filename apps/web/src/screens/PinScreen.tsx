@@ -2,6 +2,7 @@
  * PIN switch (UI_UX.md §1: fast user switching on the counter PC; waiter devices).
  * Recent users on this device are shown as tiles; anyone else types a username.
  */
+import { clearDismissed } from '../connection/Dismiss.tsx';
 import { savedBranding } from '../branding/brand.ts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -24,6 +25,7 @@ export function PinScreen() {
     mutationFn: (pin: string) =>
       api<Me>('/auth/pin-switch', { method: 'POST', body: { username, pin } }),
     onSuccess: (me) => {
+      clearDismissed();
       startSession(client, me);
       void navigate(returnPath(location.state), { replace: true });
     },

@@ -7,6 +7,7 @@
  */
 import { useId, useState, type ReactNode } from 'react';
 import {
+  addToCart,
   cartTotal,
   choiceProblems,
   rupees,
@@ -40,7 +41,7 @@ export function Composer(props: ComposerProps) {
         categories={props.categories}
         disabled={props.disabled}
         onAdd={(line) => {
-          props.onCartChange([...props.cart, line]);
+          props.onCartChange(addToCart(props.cart, line));
         }}
       />
       {props.cartFirst ? null : <CartPanel {...props} />}

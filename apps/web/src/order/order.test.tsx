@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  addToCart,
   cartTotal,
   choiceProblems,
   roundBody,
@@ -123,6 +124,26 @@ describe('menu search and one-tap add (Dec 2026)', () => {
 });
 
 describe('cart rules', () => {
+  it('the same item again raises its quantity; other choices or a note make a new line', () => {
+    const fries = {
+      key: 'a',
+      variantId: 'v1',
+      itemName: 'Fries',
+      variantName: 'Regular',
+      optionIds: [],
+      optionNames: [],
+      notes: '',
+      qty: 1,
+      unitPrice: '250.00',
+    };
+    const once = addToCart([], fries);
+    const twice = addToCart(once, { ...fries, key: 'b' });
+    expect(twice).toHaveLength(1);
+    expect(twice[0]?.qty).toBe(2);
+    expect(addToCart(twice, { ...fries, key: 'c', optionIds: ['o1'] })).toHaveLength(2);
+    expect(addToCart(twice, { ...fries, key: 'd', notes: 'no salt' })).toHaveLength(2);
+  });
+
   it('prices a unit as promotion price plus choices, and the cart as the sum', () => {
     expect(unitPrice(regular, latte.modifierGroups, ['o1', 's2'])).toBe('570.00');
     const line = { unitPrice: '570.00', qty: 2 } as CartLine;

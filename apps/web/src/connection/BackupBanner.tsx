@@ -40,7 +40,7 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
       )}
       <CloseButton
         onClose={() => {
-          dismiss(key);
+          dismiss(key, s.message ?? 'Backup problem', canSeeHealth ? '/system-health' : null);
         }}
       />
     </div>

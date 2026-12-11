@@ -53,14 +53,27 @@ export function PrinterBanner({
           )}
           <CloseButton
             onClose={() => {
-              dismiss(keyOf(p));
+              dismiss(
+                keyOf(p),
+                `Printer “${p.name}” ${p.state === 'ok' ? 'may have missed jobs' : 'is not printing'}`,
+                canFix ? '/print-jobs' : null,
+              );
             }}
           />
         </div>
       ))}
-      {status.data.kitchenPrinterMissing && canSetUp ? (
+      {status.data.kitchenPrinterMissing && canSetUp && !isDismissed('printer:kitchen-missing') ? (
         <div role="status" className="banner banner-warning">
-          No printer is set for kitchen tickets. <Link to="/hardware">Set one up</Link>.
+          No printer is set for kitchen tickets. <Link to="/hardware">Set one up</Link>
+          <CloseButton
+            onClose={() => {
+              dismiss(
+                'printer:kitchen-missing',
+                'No printer is set for kitchen tickets',
+                '/hardware',
+              );
+            }}
+          />
         </div>
       ) : null}
     </>

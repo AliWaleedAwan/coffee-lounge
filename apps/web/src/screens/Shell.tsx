@@ -2,6 +2,7 @@
  * The signed-in frame: top bar (shop, user, Switch user, Log out), connection banner,
  * navigation built from permissions, and the live-update stream.
  */
+import { clearDismissed } from '../connection/Dismiss.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from '../live/Bell.tsx';
 import { createContext, use, type ReactNode } from 'react';
@@ -167,6 +168,7 @@ function Shell({ me }: { me: Me }) {
   const logout = useMutation({
     mutationFn: () => api<undefined>('/auth/logout', { method: 'POST' }),
     onSettled: () => {
+      clearDismissed();
       client.clear();
       void navigate('/login', { replace: true });
     },
