@@ -1,4 +1,5 @@
 /** Password login on a registered device (API.md §4). */
+import { clearDismissed } from '../connection/Dismiss.tsx';
 import { savedBranding } from '../branding/brand.ts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
@@ -21,6 +22,7 @@ export function LoginScreen() {
   const login = useMutation({
     mutationFn: () => api<Me>('/auth/login', { method: 'POST', body: { username, password } }),
     onSuccess: (me) => {
+      clearDismissed();
       startSession(client, me);
       void navigate(returnPath(location.state), { replace: true });
     },

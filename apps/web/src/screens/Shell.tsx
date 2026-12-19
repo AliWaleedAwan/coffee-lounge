@@ -2,8 +2,10 @@
  * The signed-in frame: top bar (shop, user, Switch user, Log out), connection banner,
  * navigation built from permissions, and the live-update stream.
  */
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createContext, use, type ReactNode } from 'react';
+import { clearDismissed } from '../connection/Dismiss.tsx';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell } from '../live/Bell.tsx';
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client.ts';
 import { permissionSet, recentUsers, roleLabel, useMe, type Me } from '../auth/session.ts';
@@ -13,6 +15,7 @@ import { ConnectionBanner } from '../connection/ConnectionBanner.tsx';
 import { LiveUpdates } from '../live/LiveUpdates.tsx';
 import { PrinterBanner } from './printing/PrinterBanner.tsx';
 import { visibleAreas, type Area } from '../nav/areas.ts';
+import { useTableSearch } from '../components/TableSearch.tsx';
 
 const MeContext = createContext<Me | null>(null);
 
@@ -75,6 +78,88 @@ export function RequireSession() {
   return <FullScreenMessage title="Loading…" />;
 }
 
+/** Demo only (a loaded demo, docs/phase-8/DEMO.md): become another role with one click. */
+function DemoSwitch({ me }: { me: Me }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const demo = useQuery({
+    queryKey: ['demo'],
+    queryFn: ({ signal }) =>
+      api<{ active: boolean; people: { username: string; name: string; role: string }[] }>(
+        '/demo',
+        { signal },
+      ),
+  });
+  const swap = useMutation({
+    mutationFn: (username: string) =>
+      api<undefined>('/demo/switch', { method: 'POST', body: { username } }),
+    onSuccess: () => {
+      client.clear();
+      void navigate('/', { replace: true });
+    },
+  });
+  if (!demo.data?.active) return null;
+  const known = demo.data.people.some((p) => p.username === me.user.username);
+  return (
+    <label className="demo-switch">
+      <span className="chip chip-warning">Demo</span>
+      <span className="visually-hidden">Switch to role</span>
+      <select
+        value={known ? me.user.username : ''}
+        disabled={swap.isPending}
+        onChange={(e) => {
+          swap.mutate(e.target.value);
+        }}
+      >
+        {known ? null : <option value="">{me.user.name}</option>}
+        {demo.data.people.map((p) => (
+          <option key={p.username} value={p.username}>
+            {p.role}: {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+interface DesktopBridge {
+  minimize?: () => void;
+  close?: () => void;
+}
+
+/** Only in the counter app: large Minimize and Close buttons. */
+function WindowControls() {
+  const bridge = (window as unknown as { coffeeLounge?: DesktopBridge }).coffeeLounge;
+  if (!bridge?.minimize || !bridge.close) return null;
+  const { minimize, close } = bridge;
+  return (
+    <span className="window-controls">
+      <button
+        type="button"
+        className="btn btn-secondary window-btn"
+        aria-label="Minimize"
+        title="Minimize"
+        onClick={() => {
+          minimize();
+        }}
+      >
+        —
+      </button>
+      <button
+        type="button"
+        className="btn btn-danger window-btn"
+        aria-label="Close the app"
+        title="Close"
+        onClick={() => {
+          if (window.confirm('Close Coffee Lounge on this PC? Orders and bills are kept.')) close();
+        }}
+      >
+        ✕
+      </button>
+    </span>
+  );
+}
+
 function Shell({ me }: { me: Me }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -84,17 +169,31 @@ function Shell({ me }: { me: Me }) {
   const logout = useMutation({
     mutationFn: () => api<undefined>('/auth/logout', { method: 'POST' }),
     onSettled: () => {
+      clearDismissed();
       client.clear();
       void navigate('/login', { replace: true });
     },
   });
 
+  const location = useLocation();
+  // The till fills the screen; the menu waits in a drop-down, closed (Dec 2026).
+  const till = location.pathname === '/pos';
+  const mainRef = useRef<HTMLElement>(null);
+  useTableSearch(mainRef);
   return (
-    <div className="shell">
+    <div className={till ? 'shell shell-till' : 'shell'}>
       <header className="topbar">
+        {till ? <MenuDropdown areas={areas} /> : null}
         <span className="brand-mark">{branding.shopName}</span>
         <span className="chip chip-info">{me.device.name}</span>
         <span className="topbar-spacer" />
+        <DemoSwitch me={me} />
+        {permissions.has('payments.collect') && !till ? (
+          <NavLink className="btn btn-primary" to="/pos">
+            Cashier screen
+          </NavLink>
+        ) : null}
+        <Bell />
         <span className="topbar-user">
           {me.user.name} · {roleLabel(me)}
         </span>
@@ -114,6 +213,7 @@ function Shell({ me }: { me: Me }) {
         >
           Log out
         </button>
+        <WindowControls />
       </header>
       <div className="status-banners">
         <ConnectionBanner />
@@ -125,18 +225,65 @@ function Shell({ me }: { me: Me }) {
         />
       </div>
       <div className="shell-body">
-        <nav className="nav" aria-label="Main">
-          {areas.map((area) => (
-            <NavLink key={area.id} to={area.path}>
-              {area.label}
-            </NavLink>
-          ))}
-        </nav>
-        <main className="main" id="main">
+        {till ? null : (
+          <nav className="nav" aria-label="Main">
+            {areas.map((area) => (
+              <NavLink key={area.id} to={area.path}>
+                {area.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
+        <main className="main" id="main" ref={mainRef}>
           <Outlet />
         </main>
       </div>
       <LiveUpdates />
+    </div>
+  );
+}
+
+/** On the till: the menu in a drop-down, closed until opened; a click elsewhere closes it. */
+function MenuDropdown({ areas }: { areas: Area[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+    };
+  }, [open]);
+  return (
+    <div className="menu-dropdown" ref={box}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        ☰ Menu
+      </button>
+      {open ? (
+        <nav className="menu-dropdown-list card" aria-label="Main">
+          {areas.map((area) => (
+            <NavLink
+              key={area.id}
+              to={area.path}
+              onClick={() => {
+                setOpen(false);
+              }}
+            >
+              {area.label}
+            </NavLink>
+          ))}
+        </nav>
+      ) : null}
     </div>
   );
 }

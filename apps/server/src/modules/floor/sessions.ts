@@ -54,7 +54,9 @@ async function sessionChanged(
 
 async function nextSessionNo(tx: Tx, businessDate: string): Promise<string> {
   const n = await tx.nextNumber('session', businessDate);
-  return `S-${businessDate.replaceAll('-', '')}-${n.padStart(4, '0')}`;
+  // DDMM + the day's order (12120023): what the old till printed (owner's request, Dec 2026).
+  const [, month = '', day = ''] = businessDate.split('-');
+  return `${day}${month}${n.padStart(4, '0')}`;
 }
 
 /** The table, locked; refuses archived tables and, for QR guests, unavailable ones. */
@@ -464,6 +466,18 @@ export async function requestBill(
       { action: 'session.bill_request', entityType: 'dining_session', entityId: session.id },
     );
     await sessionChanged(tx, session);
+    // The bell on staff devices (owner's request, Dec 2026).
+    await publish(tx, {
+      type: 'session.bill_requested',
+      entityType: 'dining_session',
+      entityId: session.id,
+      topics: [
+        'floor',
+        'cashier',
+        `session:${session.id}`,
+        ...(session.table_id ? [`table:${session.table_id}`] : []),
+      ],
+    });
   }
   return { status: 'checkout_requested', requestedAt: rows[0]?.at.toISOString() ?? '' };
 }

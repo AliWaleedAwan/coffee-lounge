@@ -26,7 +26,7 @@ import type { CommandContext, StaffAuth } from '../orders/index.ts';
 import { requestPrint } from '../printing/index.ts';
 import { looksLikeCardNumber } from './compute.ts';
 import { invoiceChanged, lockInvoice, whoOf, type InvoiceRow } from './invoices.ts';
-import { counterTill, lockOpenShift } from './shifts.ts';
+import { counterTill, lockOpenShift, openShiftForCash } from './shifts.ts';
 
 export const PAYMENT_METHODS = ['cash', 'card_manual', 'transfer'] as const;
 export const TRANSFER_PROVIDERS = ['bank', 'jazzcash', 'easypaisa'] as const;
@@ -159,13 +159,12 @@ export async function recordPayments(
     );
   }
   // One lock on the shift for all the cash in this request (DATABASE.md §14).
-  const shiftId = inputs.some((p) => p.method === 'cash') ? await lockOpenShift(tx) : null;
-  if (inputs.some((p) => p.method === 'cash') && shiftId === null) {
-    throw new AppError(
-      'NO_OPEN_CASH_SHIFT',
-      'No cash shift is open. Open the shift with its float first, or take card or transfer.',
-    );
-  }
+  // No open shift: the first cash payment opens one with an empty drawer (owner's request,
+  // Dec 2026: opening the shift by hand was optional for the cashier, not a blocker).
+  const cash = inputs.some((p) => p.method === 'cash');
+  const shiftId = cash
+    ? ((await lockOpenShift(tx)) ?? (await openShiftForCash(tx, ctx, auth)))
+    : null;
 
   const businessDate = await businessDateOf(tx, ctx.now);
   const paymentIds: string[] = [];

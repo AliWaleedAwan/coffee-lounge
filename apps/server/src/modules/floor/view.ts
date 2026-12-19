@@ -48,7 +48,7 @@ export async function readFloor(db: Queryable, now: Date) {
        LEFT JOIN cl.dining_sessions s ON s.table_id = t.id
              AND s.status IN ('open','checkout_requested','checkout_locked')
       WHERE t.archived_at IS NULL
-      ORDER BY t.sort, t.code`,
+      ORDER BY t.sort, nullif(substring(t.code from '[0-9]+'), '')::numeric NULLS LAST, t.code`,
   );
   const staleBefore = now.getTime() - hours * 3600_000;
   return {

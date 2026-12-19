@@ -48,6 +48,7 @@ export interface MenuItem {
   /** Relative to the API base (`menu-photos/…`); null when the item has none. */
   imageUrl: string | null;
   dietaryTags: string[];
+  code?: string | null;
   allowDineIn: boolean;
   allowTakeaway: boolean;
   allowDelivery: boolean;

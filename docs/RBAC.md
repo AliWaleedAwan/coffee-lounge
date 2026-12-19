@@ -14,6 +14,7 @@
 4. **Step-up approval** (approver enters PIN on the same device; approver ≠ requester): discount above limit, refund, payment method correction, bill reopen after a payment, cash shift variance, count variance above threshold (D-18), void after pickup by a role without `orders.void_prepared`.
 5. **Kitchen role** stays in the catalog but has no users while there is no kitchen device (D-33).
 6. Riders are **not users** (D-41); they're `staff_profiles` chosen by staff.
+7. **Who manages whom** (owner, Dec 2026): only the owner creates, disables, resets or changes the permissions of a manager or an owner. A manager with `users.manage` looks after cashiers, waiters, kitchen and stock staff only (`STAFF_ROLES`, identity service).
 
 Legend: ✔ default grant · ○ grantable by owner (off by default) · ✕ not grantable · 🔒 owner-only · S scoped (see §1.3)
 
@@ -57,7 +58,7 @@ Legend: ✔ default grant · ○ grantable by owner (off by default) · ✕ not 
 | `cash_shifts.operate` | Open/close own shift, paid-in/out | ✔ | ✔ | ✕ | ✔ S own_shift | ✕ | ✕ |
 | `cash_shifts.approve_variance` | Approve shift variance | ✔ | ✔ | ✕ | ✕ | ✕ | ✕ |
 | **Menu & recipes** | | | | | | | |
-| `menu.read` | Staff menu with prices | ✔ | ✔ | ✔ | ✔ | ✔ | ✕ |
+| `menu.read` | Staff menu with prices | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | `menu.manage` | Items, variants, modifiers | ✔ | ○ | ✕ | ✕ | ○ | ✕ |
 | `menu.price_change` | Change prices | ✔ | ○ | ✕ | ✕ | ✕ | ✕ |
 | `menu.availability_toggle` | Mark item temporarily unavailable | ✔ | ✔ | ○ | ✔ | ✔ | ✔ |
@@ -99,6 +100,8 @@ Legend: ✔ default grant · ○ grantable by owner (off by default) · ✕ not 
 | `settings.financial` 🔒 | Business day, rounding, tax, costing parameters | 🔒 | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `settings.mailbox` 🔒 | The shop's mailbox for scheduled e-mails (address, app password) | 🔒 | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `printers.manage` | Printer setup, test print | ✔ | ✔ | ✕ | ✕ | ✕ | ✕ |
+| `system.update` 🔒 | Install a new version of the app | 🔒 | ✕ | ✕ | ✕ | ✕ | ✕ |
+| `drawer.open` | Open the cash drawer by hand (each open is in the audit log) | ✔ | ✔ | ✕ | ✔ | ✕ | ✕ |
 | `audit.read` | Audit log | ✔ | ○ | ✕ | ✕ | ✕ | ✕ |
 | `system.health` | Diagnostics page | ✔ | ✔ | ✕ | ✕ | ✕ | ✕ |
 | `backup.manage` | Run/download backups | ✔ | ✕ | ✕ | ✕ | ✕ | ✕ |
@@ -122,6 +125,8 @@ Guests are not users. Their API is a separate route set on the customer listener
 | Anything else | ✕ | ✕ |
 
 ## 4. Sessions and device rules (PROVISIONAL D-24, confirmed D-39)
+
+Idle times below are the defaults. The owner changes them under Settings → Security (`security.logout_*_minutes`, owner-only), per kind of device, from 2 minutes to 12 hours or never; a login always ends after 12 hours (owner's request, Nov 2026).
 
 | Device | Login | Idle behaviour | Notes |
 |---|---|---|---|

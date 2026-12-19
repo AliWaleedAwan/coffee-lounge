@@ -45,6 +45,7 @@ describe('access seed matches docs/RBAC.md', () => {
       'roles.manage',
       'settings.financial',
       'settings.mailbox',
+      'system.update',
     ]);
   });
 
@@ -107,7 +108,7 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
   it('has every documented setting with its initial value', async () => {
     const section = docs('DECISIONS.md').split('## 4. Operational parameters')[1] ?? '';
     const documented = new Set<string>();
-    for (const m of section.matchAll(/^\| `([a-z_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
+    for (const m of section.matchAll(/^\| `([a-z0-9_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
       const key = m[1] ?? '';
       documented.add(key);
       if (m[2]) documented.add(key.replace(/_[a-z]+$/, '') + m[2]);
@@ -119,16 +120,21 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
     expect(new Set(rows.map((r) => r.key))).toEqual(documented);
     expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toEqual({
       'assets.categories': [
+        'Furniture',
+        'Cutlery & crockery',
+        'Kitchen equipment',
         'Coffee equipment',
         'Refrigeration',
-        'Kitchen equipment',
-        'Furniture',
+        'Devices & electronics',
         'POS hardware',
+        'Decoration',
+        'Cleaning',
         'Other',
       ],
       'assets.locations': ['Bar', 'Kitchen', 'Dining area', 'Store room', 'Office'],
       'billing.cash_rounding_unit': '1.00',
       'brand.primary': '#6B4435',
+      'display.clock_24h': false,
       'inventory.count_variance_amount': '1000.00',
       'inventory.count_variance_pct': 2,
       'orders.escalation_minutes': 3,
@@ -137,6 +143,9 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
       'orders.takeaway_unpaid_expiry_minutes': 30,
       'orders.uncollected_alert_minutes': 30,
       'privacy.delivery_pii_retention_months': 12,
+      'security.logout_counter_minutes': 10,
+      'security.logout_manager_minutes': 5,
+      'security.logout_waiter_minutes': 5,
       'refunds.reasons': [
         'Wrong order',
         'Quality',

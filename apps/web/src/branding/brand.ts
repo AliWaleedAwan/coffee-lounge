@@ -7,10 +7,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api } from '../api/client.ts';
+import { setClock24h } from './clock.ts';
 
 export interface Branding {
   shopName: string;
   primary: string;
+  /** Times in 24-hour format; AM/PM otherwise (display.clock_24h). */
+  clock24h?: boolean;
 }
 
 const KEY = 'cl.branding';
@@ -28,6 +31,7 @@ export function savedBranding(): Branding {
 /** Puts the brand colour into the page's design tokens and remembers it. */
 export function applyBranding(b: Branding): void {
   document.documentElement.style.setProperty('--brand-primary', b.primary);
+  setClock24h(b.clock24h === true);
   try {
     localStorage.setItem(KEY, JSON.stringify(b));
   } catch {

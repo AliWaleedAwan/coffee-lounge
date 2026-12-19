@@ -3,8 +3,9 @@
  * a rule here; a change is checked, written with the row's version (a stale screen gets
  * 409), audited, and takes effect at once: the services read settings when they use them.
  *
- * The shop's time zone and business-day cutoff are shown but set at installation: moving
- * them would move every business date already written (D-22).
+ * The shop's time zone is shown but set at installation. The business-day start (owner's
+ * request, Dec 2026) the owner may move, but only between days: with no table, bill or cash
+ * shift open. Business dates already written keep their day; only what comes after moves.
  */
 import { brandColourProblem } from '@cl/shared';
 import { z } from 'zod';
@@ -33,7 +34,7 @@ const nameList = z
 
 export interface SettingRule {
   label: string;
-  group: 'Orders' | 'Tables' | 'Billing' | 'Stock' | 'Assets' | 'Privacy' | 'Shop';
+  group: 'Orders' | 'Tables' | 'Billing' | 'Stock' | 'Assets' | 'Privacy' | 'Security' | 'Shop';
   hint: string;
   schema: z.ZodType;
   editable: boolean;
@@ -52,9 +53,10 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
   'shop.business_day_cutoff': {
     label: 'Business day starts at',
     group: 'Shop',
-    hint: 'Set at installation: sales before this time count for the day before (D-22)',
+    hint: 'Sales before this time count for the day before, e.g. 03:00 for a day of 3 am to 3 am. Change it only when no table, bill or cash shift is open',
     schema: time,
-    editable: false,
+    editable: true,
+    financial: true,
   },
   'shop.business_hours': {
     label: 'Guests can order by QR',
@@ -157,6 +159,39 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.number().int().min(1).max(120),
     editable: true,
   },
+  // Owner's request (Dec 2026): AM/PM or 24-hour times on every screen.
+  'display.clock_24h': {
+    label: 'Show times in 24-hour format',
+    group: 'Shop',
+    hint: 'Off: times show as 3:05 pm. On: 15:05',
+    schema: z.boolean(),
+    editable: true,
+  },
+  // Owner's request (Nov 2026): the owner sets these; 0 is never. Read at every request.
+  'security.logout_counter_minutes': {
+    label: 'Counter PC and stock devices log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
+  'security.logout_manager_minutes': {
+    label: 'Manager devices log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
+  'security.logout_waiter_minutes': {
+    label: 'Waiter phones and tablets log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
 };
 
 export async function listSettings(db: Queryable) {
@@ -188,6 +223,22 @@ export async function listSettings(db: Queryable) {
   };
 }
 
+/** Moving the start of the day in the middle of one would split it: only between days. */
+async function requireBetweenDays(tx: Tx): Promise<void> {
+  const { rows } = await tx.query<{ sessions: number; shifts: number }>(
+    `SELECT (SELECT count(*)::int FROM cl.dining_sessions
+              WHERE status IN ('open','checkout_requested','checkout_locked')) AS sessions,
+            (SELECT count(*)::int FROM cl.cash_shifts WHERE status = 'open') AS shifts`,
+  );
+  const open = rows[0];
+  if (open && (open.sessions > 0 || open.shifts > 0)) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Close the day first: ${String(open.sessions)} table or takeaway bills and ${String(open.shifts)} cash shifts are open. Then change when the business day starts.`,
+    );
+  }
+}
+
 export async function updateSetting(
   tx: Tx,
   who: Who,
@@ -200,6 +251,7 @@ export async function updateSetting(
   if (rule.financial && !can('settings.financial')) {
     throw new AppError('FORBIDDEN', `${rule.label} is the owner’s to change (settings.financial)`);
   }
+  if (key === 'shop.business_day_cutoff') await requireBetweenDays(tx);
   const parsed = rule.schema.safeParse(input.value);
   if (!parsed.success) {
     throw new AppError(

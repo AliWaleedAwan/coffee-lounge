@@ -28,6 +28,22 @@ const sentHeaders = (call = 0): Record<string, string> =>
   (fetchMock.mock.calls[call]?.[1] as RequestInit).headers as Record<string, string>;
 
 describe('staff API client', () => {
+  it('says who can do a refused action', () => {
+    expect(messageOf(new ApiError(403, 'FORBIDDEN', 'You cannot void this.'))).toContain(
+      'A manager or the owner can do this',
+    );
+    expect(messageOf(new ApiError(403, 'FORBIDDEN', 'Only the owner can create a manager.'))).toBe(
+      'Only the owner can create a manager.',
+    );
+  });
+
+  it('treats an accepted request with no body (202) as done, not as an error', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    await expect(
+      api('/system/update/check', { method: 'POST', body: {} }),
+    ).resolves.toBeUndefined();
+  });
+
   it('sends the CSRF header and JSON body on writes, same-origin', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await api('/auth/logout', { method: 'POST', body: { a: 1 } });

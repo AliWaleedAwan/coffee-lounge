@@ -463,7 +463,7 @@ describe('waiter assignments and own-table scope (D-07)', () => {
     const t = await newTable();
     expect((await staff(owner, 'POST', `/tables/${t.id}/sessions`, {})).status).toBe(400);
     const s = await openByStaff(t.id);
-    expect(s.sessionNo).toMatch(/^S-\d{8}-\d{4}$/);
+    expect(s.sessionNo).toMatch(/^\d{8}$/);
     expect(
       (await staff(owner, 'POST', `/tables/${t.id}/sessions`, {}, randomUUID())).body['code'],
     ).toBe('TABLE_OCCUPIED');

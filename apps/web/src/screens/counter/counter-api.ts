@@ -17,6 +17,7 @@ export interface OpenBill {
   items: number;
   pendingRounds: number;
   billRequested: boolean;
+  openedAt: string;
 }
 
 export interface BillLine {

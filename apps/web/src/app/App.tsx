@@ -16,6 +16,7 @@ import { InventoryScreen } from '../screens/inventory/InventoryScreen.tsx';
 import { LedgerScreen } from '../screens/ledger/LedgerScreen.tsx';
 import { ApprovalsScreen } from '../screens/approvals/ApprovalsScreen.tsx';
 import { CounterScreen } from '../screens/counter/CounterScreen.tsx';
+import { PosScreen } from '../screens/pos/PosScreen.tsx';
 import { RefundsScreen } from '../screens/counter/RefundsScreen.tsx';
 import { ShiftScreen } from '../screens/counter/ShiftScreen.tsx';
 import { DeliveryScreen } from '../screens/delivery/DeliveryScreen.tsx';
@@ -23,6 +24,9 @@ import { FloorScreen } from '../screens/floor/FloorScreen.tsx';
 import { SessionScreen } from '../screens/session/SessionScreen.tsx';
 import { PickupScreen } from '../screens/pickup/PickupScreen.tsx';
 import { PrintJobsScreen } from '../screens/printing/PrintJobsScreen.tsx';
+import { HardwareScreen } from '../screens/hardware/HardwareScreen.tsx';
+import { CustomersScreen } from '../screens/oldpos/CustomersScreen.tsx';
+import { OldSalesScreen } from '../screens/oldpos/OldSalesScreen.tsx';
 import { ReceiptDesignScreen } from '../screens/settings/ReceiptDesignScreen.tsx';
 import { SettingsScreen } from '../screens/settings/SettingsScreen.tsx';
 import { MenuScreen } from '../screens/menu/MenuScreen.tsx';
@@ -67,6 +71,9 @@ const BUILT: Record<string, () => JSX.Element> = {
   reports: ReportsScreen,
   'receipt-design': ReceiptDesignScreen,
   settings: SettingsScreen,
+  hardware: HardwareScreen,
+  customers: CustomersScreen,
+  'old-sales': OldSalesScreen,
   users: UsersScreen,
 };
 
@@ -76,6 +83,8 @@ const COUNTER = AREAS.find((a) => a.id === 'counter');
 const CASH_SHIFT = COUNTER ? { ...COUNTER, anyOf: ['cash_shifts.operate'] } : null;
 /** Reached from Bills & payments, the delivery board and the inbox (D-13: asking needs payments.refund_request). */
 const REFUNDS = COUNTER ? { ...COUNTER, anyOf: ['payments.refund_request'] } : null;
+/** The cashier's till (Dec 2026): anyone who takes payments, with no second login. */
+const POS = COUNTER ? { ...COUNTER, anyOf: ['payments.collect'] } : null;
 /** Reached from the printer banner, not the menu. */
 const PRINT_JOBS = {
   id: 'print-jobs',
@@ -86,7 +95,13 @@ const PRINT_JOBS = {
 };
 
 function Home() {
-  return <Navigate to={homePath(permissionSet(useSignedIn()))} replace />;
+  const permissions = permissionSet(useSignedIn());
+  // A cashier starts on the till; managers and the owner on their dashboards (Dec 2026).
+  const cashier =
+    permissions.has('payments.collect') &&
+    !permissions.has('users.manage') &&
+    !permissions.has('settings.manage');
+  return <Navigate to={cashier ? '/pos' : homePath(permissions)} replace />;
 }
 
 export function AppRoutes() {
@@ -122,6 +137,16 @@ export function AppRoutes() {
             element={
               <AreaPage area={REFUNDS}>
                 <RefundsScreen />
+              </AreaPage>
+            }
+          />
+        ) : null}
+        {POS ? (
+          <Route
+            path="/pos"
+            element={
+              <AreaPage area={POS}>
+                <PosScreen />
               </AreaPage>
             }
           />

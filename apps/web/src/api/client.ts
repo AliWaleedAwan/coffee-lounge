@@ -113,8 +113,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   }
   if (!res.ok) throw await errorFrom(res);
   connection.report({ type: 'api_ok' });
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  // 202 Accepted (Check now, Update now) and 204 have no body: reading one as JSON failed and
+  // showed "Something went wrong" for a request that had worked.
+  const text = await res.text();
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 /** A message fit to show under a form, from any error. */
@@ -122,6 +125,10 @@ export function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'RATE_LIMITED' && error.retryAfterSeconds !== null) {
       return `${error.message} (about ${Math.ceil(error.retryAfterSeconds / 60)} min)`;
+    }
+    // Refused: say who can do it, so a waiter or cashier knows whom to ask (owner, Dec 2026).
+    if (error.code === 'FORBIDDEN' && !/owner|manager/i.test(error.message)) {
+      return `${error.message} A manager or the owner can do this: ask them, or ask them to give you the permission.`;
     }
     return error.message;
   }

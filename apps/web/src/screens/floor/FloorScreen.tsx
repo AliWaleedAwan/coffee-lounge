@@ -182,7 +182,7 @@ function TableCard({
       </div>
       <dl className="kv">
         <dt>Waiter</dt>
-        <dd>{table.waiter ? table.waiter.name : 'Unassigned (cashier)'}</dd>
+        <dd>{table.waiter ? table.waiter.name : 'Not assigned'}</dd>
         {session ? (
           <>
             <dt>Session</dt>
@@ -313,7 +313,7 @@ function TableCard({
               label={`Waiter for ${table.name}`}
               value={waiter}
               options={[
-                { value: '', label: 'Unassigned (cashier)' },
+                { value: '', label: 'Not assigned (the cashier serves it)' },
                 ...waiters.map((w) => ({ value: w.id, label: w.name })),
               ]}
               onChange={setWaiter}

@@ -41,6 +41,12 @@ const itemFields = {
   name,
   description: z.string().trim().max(500).nullable().optional(),
   dietaryTags: z.array(dietaryTag).max(10).optional(),
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9-]{1,12}$/, 'Letters, digits and - only, up to 12')
+    .nullable()
+    .optional(),
   allowDineIn: z.boolean().optional(),
   allowTakeaway: z.boolean().optional(),
   allowDelivery: z.boolean().optional(),
