@@ -13,6 +13,7 @@ import { AppError } from '../../platform/errors.ts';
 import { parseInput } from '../../platform/validation.ts';
 import { guestOrderingOpen, readBranding } from '../settings/index.ts';
 import { readMenu } from '../catalog/index.ts';
+import { locationChoices } from './locations.ts';
 import { guestFromToken, joinIfActive, type EntryPoint } from './sessions.ts';
 import {
   ENTRY_COOKIE,
@@ -33,12 +34,13 @@ interface EntryRow {
   label: string;
   table_code: string | null;
   table_name: string | null;
+  table_area: string | null;
   availability: string | null;
   table_archived: boolean;
 }
 
 const ENTRY_SQL = `SELECT q.id::text, q.kind, q.table_id::text, q.label, t.code AS table_code, t.name AS table_name,
-                          t.availability, t.archived_at IS NOT NULL AS table_archived
+                          t.area AS table_area, t.availability, t.archived_at IS NOT NULL AS table_archived
                      FROM cl.qr_entry_points q LEFT JOIN cl.dining_tables t ON t.id = q.table_id
                     WHERE q.is_active AND `;
 
@@ -169,7 +171,10 @@ export async function customerFloorRoutes(
         kind: entry.kind,
         label: entry.label,
         table: entry.table_code ? { code: entry.table_code, name: entry.table_name } : null,
+        location: entry.table_area,
       },
+      /** Where the guest may say they sit; their table’s place is chosen already. */
+      locations: await locationChoices(pool),
       orderingOpen:
         hours.open && (entry.kind === 'counter_takeaway' || entry.availability === 'active'),
       session,

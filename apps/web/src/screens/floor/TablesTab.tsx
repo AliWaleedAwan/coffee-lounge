@@ -5,6 +5,7 @@
  */
 import { useState, type SubmitEvent } from 'react';
 import { CheckField, Field, SelectField } from '../../components/Field.tsx';
+import { locationOptions, useLocations } from '../../components/Locations.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import {
   floorMessage,
@@ -51,6 +52,7 @@ export function TablesTab() {
             <tr>
               <th scope="col">Code</th>
               <th scope="col">Name</th>
+              <th scope="col">Location</th>
               <th scope="col">Seats</th>
               <th scope="col">Status</th>
               <th scope="col">QR card printed</th>
@@ -66,6 +68,10 @@ export function TablesTab() {
           </tbody>
         </table>
       ) : null}
+      <p className="muted">
+        Scanning a table’s QR code uses its location by itself. Add or rename locations under
+        Settings, Tables.
+      </p>
       <NewTable />
       {items.length > 0 ? <PrintCodes tables={items} onMade={setSheet} /> : null}
     </>
@@ -75,10 +81,32 @@ export function TablesTab() {
 function TableRow({ table }: { table: ManagedTable }) {
   const writes = useWritesAllowed();
   const write = useFloorWrite();
+  const locations = useLocations();
   return (
     <tr>
       <td>{table.code}</td>
       <td>{table.name}</td>
+      <td>
+        <SelectField
+          label={`Location of ${table.name}`}
+          value={table.area ?? ''}
+          options={[
+            { value: '', label: 'None' },
+            ...[...new Set([...(table.area ? [table.area] : []), ...locations])].map((l) => ({
+              value: l,
+              label: l,
+            })),
+          ]}
+          disabled={!writes || write.isPending}
+          onChange={(area) => {
+            write.mutate({
+              path: `/tables/${table.id}`,
+              method: 'PATCH',
+              body: { expectedVersion: table.version, area: area || null },
+            });
+          }}
+        />
+      </td>
       <td>{table.seats ?? '—'}</td>
       <td>
         <SelectField
@@ -131,6 +159,8 @@ function NewTable() {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [seats, setSeats] = useState('');
+  const [area, setArea] = useState('');
+  const locations = useLocations();
   const write = useFloorWrite(() => {
     setCode('');
     setName('');
@@ -143,7 +173,12 @@ function NewTable() {
     if (!valid || !writes || write.isPending) return;
     write.mutate({
       path: '/tables',
-      body: { code: code.trim(), name: name.trim(), ...(seats ? { seats: Number(seats) } : {}) },
+      body: {
+        code: code.trim(),
+        name: name.trim(),
+        ...(area ? { area } : {}),
+        ...(seats ? { seats: Number(seats) } : {}),
+      },
     });
   };
   return (
@@ -168,6 +203,12 @@ function NewTable() {
           onChange={(e) => {
             setName(e.target.value);
           }}
+        />
+        <SelectField
+          label="Location"
+          value={area}
+          options={locationOptions(locations, null, 'None')}
+          onChange={setArea}
         />
         <Field
           label="Seats (optional)"

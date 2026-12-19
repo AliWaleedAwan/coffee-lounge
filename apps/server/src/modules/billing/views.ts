@@ -4,6 +4,7 @@
  * their own tables (RBAC.md §1.3) sees only those.
  */
 import type { Queryable } from '../../platform/db/pool.ts';
+import { KITCHEN_STATE_SQL, type KitchenState } from '../floor/index.ts';
 import type { StaffAuth } from '../orders/index.ts';
 import { readBill } from './invoices.ts';
 
@@ -14,8 +15,10 @@ export async function openBills(db: Queryable, auth: Pick<StaffAuth, 'user' | 'p
     id: string;
     checkout_requested_at: Date | null;
     opened_at: Date;
+    kitchen: KitchenState;
   }>(
-    `SELECT s.id::text, s.checkout_requested_at, s.opened_at FROM cl.dining_sessions s
+    `SELECT s.id::text, s.checkout_requested_at, s.opened_at,
+            ${KITCHEN_STATE_SQL} AS kitchen FROM cl.dining_sessions s
       WHERE s.status IN ('open','checkout_requested','checkout_locked')
         -- Counter-QR orders wait in the takeaway queue until they are paid and accepted.
         AND NOT (s.order_type = 'takeaway' AND s.opened_via = 'qr'
@@ -34,6 +37,9 @@ export async function openBills(db: Queryable, auth: Pick<StaffAuth, 'user' | 'p
       sessionStatus: bill.session.status,
       orderType: bill.session.orderType,
       tableName: bill.session.tableName,
+      location: bill.session.location,
+      /** How far the kitchen is with it: sent, preparing, ready; null when nothing is open. */
+      kitchen: r.kitchen,
       customerName: bill.session.customerName,
       invoiceId: bill.invoice.id,
       invoiceStatus: bill.invoice.status,

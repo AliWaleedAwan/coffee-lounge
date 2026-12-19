@@ -35,7 +35,7 @@ Permissions in table 3.E that no route names are checked inside services (`inven
 
 <!-- generated:start (rbac-review.test.ts) -->
 
-### A. Every staff route (281)
+### A. Every staff route (287)
 
 Access: a permission key (checked before the handler, SEC-ALL), `session` (any logged-in user: their own data only), `device` (a registered device, before login), `public` (no device yet).
 
@@ -62,6 +62,8 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/auth/pin` | session |
 | POST | `/auth/pin-switch` | device |
 | POST | `/auth/step-up` | session |
+| POST | `/auth/waiter-login` | device |
+| GET | `/auth/waiters` | device |
 | GET | `/backup/offsite` | `backup.manage` |
 | PUT | `/backup/offsite` | `backup.manage` |
 | POST | `/backup/offsite/test` | `backup.manage` |
@@ -144,6 +146,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/lines/:id/pickup` | `kitchen.pickup` |
 | POST | `/lines/:id/serve` | `orders.serve` |
 | POST | `/lines/:id/void` | `orders.void` |
+| GET | `/locations` | session |
 | GET | `/mail/account` | `settings.mailbox` |
 | PUT | `/mail/account` | `settings.mailbox` |
 | POST | `/mail/test` | `settings.mailbox` |
@@ -271,6 +274,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | GET | `/sessions/:id/bill` | `invoices.read` |
 | POST | `/sessions/:id/bill-request` | `invoices.read` |
 | POST | `/sessions/:id/cancel` | `orders.void` |
+| PUT | `/sessions/:id/location` | `orders.create` |
 | POST | `/sessions/:id/reset-guests` | `sessions.reset_guests` |
 | POST | `/sessions/:id/rounds` | `orders.create` |
 | POST | `/sessions/:id/transfer` | `sessions.transfer` |
@@ -310,6 +314,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | GET | `/takeaway/queue` | `orders.accept` |
 | GET | `/tickets/:id` | `kitchen.read` |
 | POST | `/tickets/:id/pickup` | `kitchen.pickup` |
+| POST | `/tickets/:id/ready` | `kitchen.pickup` |
 | POST | `/tickets/:id/reprint` | `kitchen.reprint` |
 | POST | `/tickets/:id/start` | `kitchen.pickup` |
 | PUT | `/tills/:id/printer` | `printers.manage` |
@@ -320,6 +325,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | GET | `/users/:userId/permission-overrides` | `users.manage` |
 | DELETE | `/users/:userId/permission-overrides/:permissionKey` | `roles.manage` |
 | PUT | `/users/:userId/permission-overrides/:permissionKey` | `roles.manage` |
+| PUT | `/users/:userId/pin` | `users.manage` |
 | PUT | `/users/:userId/roles` | `roles.manage` |
 | POST | `/users/:userId/status` | `users.manage` |
 

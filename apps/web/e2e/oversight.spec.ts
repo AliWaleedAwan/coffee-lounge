@@ -16,6 +16,10 @@ test('users & roles, the effective-permission preview and the audit log', async 
 
   await page.getByRole('button', { name: 'Open Ali' }).click();
   const person = page.getByRole('region', { name: 'Ali (ali)' });
+  // A dozen plain tasks first; the single permissions wait under More detail (Dec 2026).
+  await expect(person.getByRole('switch', { name: /Take payments/ })).toBeChecked();
+  await expect(person.getByRole('switch', { name: /Change the menu/ })).not.toBeChecked();
+  await person.getByText('More detail').click();
   const effective = person.getByRole('table', { name: 'Effective permissions' });
   await expect(effective.getByRole('row', { name: /payments\.collect/ })).toContainText(
     'role Cashier',
@@ -38,6 +42,7 @@ test('users & roles, the effective-permission preview and the audit log', async 
   await page.getByLabel('Role', { exact: true }).selectOption({ label: 'Manager' });
   // Plain words, in groups; technical names only on request; sensitive ones can be given too.
   await expect(page.getByText('roles.manage')).toHaveCount(0);
+  await page.getByText('More detail').click();
   await page.getByText('People & security').click();
   const delegate = page.getByRole('checkbox', { name: /Change what roles and people may do/ });
   await expect(delegate).toBeEnabled();
@@ -64,6 +69,7 @@ test('users & roles, the effective-permission preview and the audit log', async 
   // Back as it was for the journeys after this one.
   await page.getByRole('link', { name: 'Users & roles' }).click();
   await page.getByRole('button', { name: 'Open Ali' }).click();
+  await page.getByText('More detail').click();
   await page.getByRole('button', { name: 'Remove override of payments.refund_request' }).click();
   await expect(
     page

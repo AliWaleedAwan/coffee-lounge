@@ -6,7 +6,7 @@ import { useState, type SubmitEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, messageOf } from '../api/client.ts';
 import { Field } from '../components/Field.tsx';
-import { recentUsers, startSession, type Me } from '../auth/session.ts';
+import { signInPath, startSession, type Me } from '../auth/session.ts';
 
 export function returnPath(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from;
@@ -72,9 +72,9 @@ export function LoginScreen() {
             {login.isPending ? 'Logging in…' : 'Log in'}
           </button>
         </form>
-        {recentUsers().length > 0 ? (
+        {signInPath() === '/pin' ? (
           <Link to="/pin" state={location.state as unknown}>
-            Switch user with a PIN instead
+            Choose your name instead
           </Link>
         ) : null}
       </div>

@@ -8,6 +8,8 @@ export interface OpenBill {
   sessionStatus: string;
   orderType: string;
   tableName: string | null;
+  location?: string | null;
+  kitchen?: 'sent' | 'preparing' | 'ready' | null;
   customerName: string | null;
   invoiceId: string;
   invoiceStatus: 'open' | 'locked' | 'settled';
@@ -58,6 +60,7 @@ export interface Bill {
     orderType: string;
     tableId: string | null;
     tableName: string | null;
+    location?: string | null;
     customerName: string | null;
   };
   lines: BillLine[];

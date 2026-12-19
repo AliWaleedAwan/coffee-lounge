@@ -70,6 +70,9 @@ async function settingMinutes(db: Queryable, key: string): Promise<number> {
 function roundTopics(session: { id: string; table_id: string | null }): string[] {
   return [
     'approvals',
+    // The till's pending orders and the floor change with every order too.
+    'cashier',
+    'floor',
     `session:${session.id}`,
     ...(session.table_id ? [`table:${session.table_id}`] : []),
   ];
@@ -296,7 +299,12 @@ export async function submitRound(
     },
   );
   await publish(tx, {
-    type: accepted ? 'round.decided' : 'round.submitted',
+    // A waiter's order rings the till's bell; one typed at the till itself does not.
+    type: !accepted
+      ? 'round.submitted'
+      : input.submitter.kind === 'user' && input.submitter.source === 'waiter'
+        ? 'round.placed'
+        : 'round.decided',
     entityType: 'order_round',
     entityId: roundId,
     topics: [...roundTopics(session), ...(accepted ? ['kitchen'] : [])],
@@ -751,7 +759,7 @@ export async function expireUnpaidTakeaways(pool: pg.Pool, now: Date): Promise<n
         type: 'round.decided',
         entityType: 'order_round',
         entityId: id,
-        topics: [...roundTopics(session), 'cashier'],
+        topics: roundTopics(session),
       });
       const { rows: left } = await tx.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM cl.order_rounds

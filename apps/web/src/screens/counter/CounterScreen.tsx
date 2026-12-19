@@ -30,14 +30,25 @@ import { TakeawayQueue } from './TakeawayQueue.tsx';
 import { PaymentPanel, type Method } from './PaymentPanel.tsx';
 import { approve, useCommand } from './useCommand.ts';
 import { Loading } from '../../components/Loading.tsx';
+import { withLocation } from '../../components/Locations.tsx';
 
-const where = (b: { tableName: string | null; customerName: string | null; sessionNo: string }) =>
-  b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : `Takeaway ${b.sessionNo}`);
+const where = (b: {
+  tableName: string | null;
+  customerName: string | null;
+  sessionNo: string;
+  location?: string | null;
+}) =>
+  withLocation(
+    b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : `Takeaway ${b.sessionNo}`),
+    b.location,
+  );
 
 function statusChip(b: OpenBill) {
   if (b.invoiceStatus === 'locked') return <span className="chip chip-info">Bill ready</span>;
   if (b.billRequested) return <span className="chip chip-warning">Asked for the bill</span>;
   if (b.pendingRounds > 0) return <span className="chip chip-warning">Order waiting</span>;
+  if (b.kitchen === 'ready') return <span className="chip chip-ok">Order ready</span>;
+  if (b.kitchen === 'preparing') return <span className="chip chip-info">Preparing</span>;
   return null;
 }
 

@@ -49,7 +49,10 @@ async function meFor(db: Queryable, auth: identity.AuthContext) {
     permissions: describePermissions(auth.permissions),
     discountLimitPercent: rows[0]?.limit ?? null,
     device: auth.device,
-    mustChangePassword: auth.user.mustChangePassword,
+    // A waiter on a waiter device comes in by name and PIN: the first password is not used there.
+    mustChangePassword:
+      auth.user.mustChangePassword &&
+      !(auth.device.kind === 'waiter' && rows[0]?.roles.join() === 'waiter'),
   };
 }
 
@@ -188,6 +191,31 @@ export async function identityRoutes(
     );
     const { token, userId } = await guarded(loginThrottle, request, reply, () =>
       identity.pinSwitch(pool, deviceOf(request), body, factsOf(request)),
+    );
+    setSessionCookie(reply, token, secureCookies);
+    return meFor(pool, await contextFor(pool, request, token, userId));
+  });
+
+  // Waiter phones and tablets: tap a name, and the PIN if there is one (Dec 2026).
+  app.get('/auth/waiters', { config: { auth: 'device' } }, async (request) =>
+    identity.waitersOn(pool, deviceOf(request)),
+  );
+
+  app.post('/auth/waiter-login', { config: { auth: 'device' } }, async (request, reply) => {
+    const body = parseInput(
+      z
+        .object({
+          username,
+          pin: z
+            .string()
+            .regex(/^\d{4,6}$/)
+            .optional(),
+        })
+        .strict(),
+      request.body,
+    );
+    const { token, userId } = await guarded(loginThrottle, request, reply, () =>
+      identity.waiterLogin(pool, deviceOf(request), body, factsOf(request)),
     );
     setSessionCookie(reply, token, secureCookies);
     return meFor(pool, await contextFor(pool, request, token, userId));
@@ -395,6 +423,17 @@ export async function identityRoutes(
         { ...params, granted: false, reason: query.reason },
         factsOf(request),
       );
+      return reply.code(204).send();
+    },
+  );
+
+  app.put(
+    '/users/:userId/pin',
+    { config: { permission: 'users.manage' } },
+    async (request, reply) => {
+      const params = parseInput(z.object({ userId: id }), request.params);
+      const body = parseInput(z.object({ pin: z.string().nullable() }).strict(), request.body);
+      await identity.setUserPin(pool, authOf(request), { ...params, ...body }, factsOf(request));
       return reply.code(204).send();
     },
   );

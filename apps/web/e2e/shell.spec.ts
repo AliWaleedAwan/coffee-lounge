@@ -73,8 +73,14 @@ test('a code made on the Devices page registers a waiter phone with waiter-only 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const phonePage = await phone.newPage();
   try {
+    // No username or password on a waiter phone: a name, and the PIN a manager gave (Dec 2026).
     await registerDevice(phonePage, code);
-    await logIn(phonePage, 'sara', s.password);
+    await expect(phonePage.getByRole('heading', { name: 'Who is taking orders?' })).toBeVisible();
+    await expectAccessible(phonePage, 'waiter names');
+    await phonePage.getByRole('button', { name: 'Sara' }).click();
+    const pin = s.staff.find((u) => u.username === 'sara')?.pin ?? '';
+    for (const d of pin) await phonePage.getByRole('button', { name: d, exact: true }).click();
+    await phonePage.getByRole('button', { name: 'Enter' }).click();
     expect(await navLabels(phonePage)).toEqual(['Floor', 'Approvals', 'Pickup']);
     await expect(phonePage.getByText('Sara · Waiter')).toBeVisible();
     await expectAccessible(phonePage, 'waiter shell on a phone');

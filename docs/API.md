@@ -92,6 +92,9 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `GET /auth/me` | — | User, effective permissions + scopes, device |
 | `POST /auth/step-up` | approver's permission | One-use approval token |
 | `GET /users`, `POST /users`, `POST /users/{id}/status` | `users.manage` | People with roles, status and whether a PIN is set; add a person (temporary password, optional PIN, roles; only an owner adds an owner); disable or enable (the last active owner stays, AT-39) |
+| `GET /auth/waiters` | registered device | Waiter devices only: the active waiters' names and how each comes in (`open` one tap, `pin`, `ask` a manager for a PIN first). Other devices get `{available: false}` |
+| `POST /auth/waiter-login` | registered waiter device | `{username, pin?}`: a waiter starts without a password (owner, Dec 2026). No PIN only for someone who is a waiter and nothing more |
+| `PUT /users/{id}/pin` | `users.manage` | `{pin: "4–6 digits" \| null}`: gives a PIN or takes it away; the limits of `/credentials` apply; their sessions end |
 | `POST /users/{id}/credentials` | `users.manage` | `{password, pin?}`: a forgotten password or PIN (step 5.5). The person must change the password at the next login; their sessions end; not for yourself (use the account page); an owner only by an owner. Audited `user.credentials_reset` (no secrets) |
 | `GET /access/catalog` | `users.manage` | Every permission (module, description, scope kind, 🔒) and every role with its grants and its RBAC.md policies (○ grantable, ✕ forbidden) |
 | `GET /users/{id}/effective-permissions` | `users.manage` | What the person may do and where each permission comes from (`role:<key>`, `override:grant`), with scopes (AT-38) |
@@ -135,6 +138,9 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /tickets/{ticketId}/pickup` **[I]** | `kitchen.pickup` | L1 × n | Pick up all remaining quantities on a ticket |
 | `GET /sessions/{sessionId}` | `tables.read` | — | Session with every round, its lines and states, and the accepted total |
 | `GET /pickup` | `kitchen.pickup` | — | Open kitchen tickets with units still to pick up, oldest first; `uncollected` after `orders.uncollected_alert_minutes` |
+| `POST /tickets/{ticketId}/start`, `POST /tickets/{ticketId}/ready` | `kitchen.pickup` | — | The kitchen starts a ticket, or says it is ready; the waiter, the till and the guest see it at once (`ticket.started`, `ticket.ready`) |
+| `GET /locations` | signed in | — | The shop's locations (`floor.locations` in Settings) |
+| `PUT /sessions/{id}/location` | `orders.create` | — | `{location}`: where this visit is served; otherwise its table's `area` |
 | `GET /tickets/{ticketId}` | `kitchen.read` | — | A ticket as the kitchen sees it: where, items, size, choices, notes. **No price, payment or guest field exists in it** (AT-99) |
 | `POST /lines/{lineId}/serve` **[I]** | `orders.serve` | L2 | `{qty}` served or collected |
 | `POST /lines/{lineId}/cancel` **[I]** | `orders.void` (waiter: own tables) | L3 / L4 | `{qty, made, reason, stepUpId?}`. `made: false` releases the stock; `made: true` consumes it and records prepared-item waste, and needs `orders.void_prepared` or a step-up approval `line.void_prepared`. A correction (or void) ticket follows |

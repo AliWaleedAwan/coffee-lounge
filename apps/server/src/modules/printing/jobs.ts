@@ -137,13 +137,14 @@ async function kitchenTicketData(db: Queryable, ticketId: string): Promise<Kitch
     supersedes: string | null;
     order_type: KitchenTicketData['orderType'];
     table_name: string | null;
+    location: string | null;
     session_no: string;
     round_no: number;
     created_at: Date;
     accepted_by: string | null;
   }>(
-    `SELECT k.ticket_no, k.kind, o.ticket_no AS supersedes, s.order_type, t.name AS table_name, s.session_no,
-            r.round_no, k.created_at, u.display_name AS accepted_by
+    `SELECT k.ticket_no, k.kind, o.ticket_no AS supersedes, s.order_type, t.name AS table_name,
+            COALESCE(s.location, t.area) AS location, s.session_no, r.round_no, k.created_at, u.display_name AS accepted_by
        FROM cl.kitchen_tickets k
        LEFT JOIN cl.kitchen_tickets o ON o.id = k.supersedes_ticket_id
        JOIN cl.order_rounds r ON r.id = k.round_id
@@ -166,7 +167,7 @@ async function kitchenTicketData(db: Queryable, ticketId: string): Promise<Kitch
     ticketNo: t.ticket_no,
     kind: t.kind,
     supersedes: t.supersedes,
-    where: t.table_name ?? t.session_no,
+    where: [t.table_name ?? t.session_no, t.location].filter(Boolean).join(' · '),
     orderType: t.order_type,
     roundNo: t.round_no,
     at: t.created_at,

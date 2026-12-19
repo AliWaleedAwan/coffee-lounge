@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api, messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
+import { SessionLocation } from '../../components/Locations.tsx';
 import { rupees } from '../../order/cart.ts';
 import { OrderPad } from '../../order/OrderPad.tsx';
 import { RoundList, type Round } from '../../order/RoundList.tsx';
@@ -21,6 +22,7 @@ interface SessionDetail {
     orderType: string;
     status: string;
     tableName: string | null;
+    location?: string | null;
     openedAt: string;
   };
   rounds: Round[];
@@ -65,7 +67,12 @@ export function SessionScreen() {
         </div>
       ) : null}
       {s && ['open', 'checkout_requested'].includes(s.status) ? (
-        <OrderPad sessionId={sessionId} orderType={s.orderType} scanning={onCounter} />
+        <>
+          {s.orderType !== 'delivery' && permissions.has('orders.create') ? (
+            <SessionLocation sessionId={sessionId} location={s.location ?? null} />
+          ) : null}
+          <OrderPad sessionId={sessionId} orderType={s.orderType} scanning={onCounter} />
+        </>
       ) : null}
       <section className="stack" aria-labelledby="rounds-heading">
         <div className="section-head">

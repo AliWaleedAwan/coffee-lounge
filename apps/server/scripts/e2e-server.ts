@@ -85,7 +85,7 @@ for (let i = 1; i <= 34; i++) {
     { actor: { kind: 'system' }, userId: ownerId },
     {
       deviceName: `E2E device ${String(i)}`,
-      kind: i === 1 || i === 34 ? 'reception' : 'waiter',
+      kind: [1, 3, 34].includes(i) ? 'reception' : 'waiter',
       ownership: 'shop',
     },
     facts,

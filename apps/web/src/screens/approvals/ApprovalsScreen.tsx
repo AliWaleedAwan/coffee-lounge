@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, ApiError, messageOf } from '../../api/client.ts';
 import { Field } from '../../components/Field.tsx';
+import { withLocation } from '../../components/Locations.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { rupees } from '../../order/cart.ts';
 import type { Round } from '../../order/RoundList.tsx';
@@ -16,7 +17,13 @@ import { Loading } from '../../components/Loading.tsx';
 interface Pending extends Round {
   escalated: boolean;
   stockShort: string[];
-  session: { id: string; sessionNo: string; orderType: string; tableName: string | null };
+  session: {
+    id: string;
+    sessionNo: string;
+    orderType: string;
+    tableName: string | null;
+    location?: string | null;
+  };
 }
 
 const REASONS = ['Out of stock', 'Kitchen is closed for this', 'Please ask a member of staff'];
@@ -79,8 +86,10 @@ function PendingRound({ round, now }: { round: Pending; now: number }) {
       }),
     onSettled: () => client.invalidateQueries({ queryKey: ['approvals'] }),
   });
-  const where =
-    round.session.tableName ?? (round.session.orderType === 'takeaway' ? 'Takeaway' : 'Delivery');
+  const where = withLocation(
+    round.session.tableName ?? (round.session.orderType === 'takeaway' ? 'Takeaway' : 'Delivery'),
+    round.session.location,
+  );
   const headingId = `round-${round.id}`;
   return (
     <li className="card stack round-card" aria-labelledby={headingId}>

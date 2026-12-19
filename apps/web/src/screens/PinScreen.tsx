@@ -4,16 +4,41 @@
  */
 import { clearDismissed } from '../connection/Dismiss.tsx';
 import { savedBranding } from '../branding/brand.ts';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, messageOf } from '../api/client.ts';
 import { Field } from '../components/Field.tsx';
 import { PinPad } from '../components/PinPad.tsx';
 import { recentUsers, startSession, type Me } from '../auth/session.ts';
+import { WaiterPicker, type WaiterChoice } from './WaiterPicker.tsx';
 import { returnPath } from './LoginScreen.tsx';
 
+/** Waiter phones show the waiters' names; every other device its recent users. */
 export function PinScreen() {
+  const [other, setOther] = useState(false);
+  const waiters = useQuery({
+    queryKey: ['auth', 'waiters'],
+    queryFn: ({ signal }) =>
+      api<{ available: boolean; items: WaiterChoice[] }>('/auth/waiters', { signal }),
+    retry: false,
+    staleTime: 0,
+  });
+  if (waiters.isPending) return <main className="center-screen">Loading…</main>;
+  if (waiters.data?.available && !other) {
+    return (
+      <WaiterPicker
+        waiters={waiters.data.items}
+        onOther={() => {
+          setOther(true);
+        }}
+      />
+    );
+  }
+  return <RecentUsers />;
+}
+
+function RecentUsers() {
   const navigate = useNavigate();
   const location = useLocation();
   const client = useQueryClient();

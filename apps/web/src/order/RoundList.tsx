@@ -23,15 +23,18 @@ export interface RoundLine {
 export function lineStatus(
   l: Pick<RoundLine, 'qty' | 'pickedUp' | 'served' | 'cancelled' | 'open'>,
   preparing = false,
+  ready = false,
 ): string {
   if (l.cancelled >= l.qty) return 'Cancelled';
   const cancelled = l.cancelled > 0 ? ` · ${String(l.cancelled)} cancelled` : '';
   if (l.open > 0) {
     return (
       (l.pickedUp === 0
-        ? preparing
-          ? 'Preparing'
-          : 'Sent to kitchen'
+        ? ready
+          ? 'Ready'
+          : preparing
+            ? 'Preparing'
+            : 'Sent to kitchen'
         : `Picked up ${String(l.pickedUp)}, ${String(l.open)} to come`) + cancelled
     );
   }
@@ -48,6 +51,8 @@ export interface Round {
   afterBillRequest: boolean;
   /** The kitchen has accepted it. */
   preparing?: boolean;
+  /** The kitchen says it is ready to take out. */
+  ready?: boolean;
   reason: string | null;
   mine?: boolean;
   lines: RoundLine[];
@@ -60,6 +65,14 @@ const STATUS: Record<string, { text: string; chip: string }> = {
   cancelled: { text: 'Withdrawn', chip: 'chip chip-info' },
   expired: { text: 'Expired', chip: 'chip chip-info' },
 };
+
+/** While an accepted order is still being made, its chip says how far the kitchen is. */
+function chipOf(r: Round): { text: string; chip: string } {
+  const making = r.status === 'accepted' && r.lines.some((l) => l.open > 0);
+  if (making && r.ready) return { text: 'Ready', chip: 'chip chip-ok' };
+  if (making && r.preparing) return { text: 'Preparing', chip: 'chip chip-info' };
+  return STATUS[r.status] ?? { text: r.status, chip: 'chip' };
+}
 
 const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
@@ -77,7 +90,7 @@ export function RoundList({
   return (
     <ol className="stack" role="list">
       {[...rounds].reverse().map((r) => {
-        const status = STATUS[r.status] ?? { text: r.status, chip: 'chip' };
+        const status = chipOf(r);
         return (
           <li key={r.id} className="card stack round-card">
             <div className="section-head">
@@ -114,7 +127,7 @@ export function RoundList({
                     {l.priceLocked ? <span className="visually-hidden"> (price held)</span> : null}
                   </span>
                   {r.status === 'accepted' ? (
-                    <span className="muted line-status">{lineStatus(l, r.preparing)}</span>
+                    <span className="muted line-status">{lineStatus(l, r.preparing, r.ready)}</span>
                   ) : null}
                   {r.status === 'accepted' && lineActions ? lineActions(l) : null}
                 </li>

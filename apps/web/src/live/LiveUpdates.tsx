@@ -2,11 +2,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { API_BASE } from '../api/client.ts';
-import { ME_KEY } from '../auth/session.ts';
+import { ME_KEY, type Me } from '../auth/session.ts';
 import { connection } from '../connection/store.ts';
 import { invalidateAll, invalidateForHint } from './invalidate.ts';
 import { LiveClient } from './live-client.ts';
-import { notices } from './notifications.ts';
+import { notices, quietOn } from './notifications.ts';
 
 export function LiveUpdates() {
   const client = useQueryClient();
@@ -14,7 +14,7 @@ export function LiveUpdates() {
     const live = new LiveClient({
       url: `${API_BASE}/events`,
       onHint: (hint) => {
-        notices.add(hint);
+        if (!quietOn(hint.event, client.getQueryData<Me>(ME_KEY)?.device.kind)) notices.add(hint);
         void invalidateForHint(client, hint.topics);
       },
       onResync: () => void invalidateAll(client),

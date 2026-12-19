@@ -141,7 +141,7 @@ export function ConnectGuide() {
         <li>
           <strong>Scan that code with the phone&apos;s camera</strong> and tap the two buttons on
           the page that opens: <em>Download the certificate</em> (only the first time on each phone)
-          and <em>Open the staff app</em>. Done: log in on the phone.
+          and <em>Open the staff app</em>. Done: the waiter taps their name and starts.
         </li>
       </ol>
       <p className="muted">

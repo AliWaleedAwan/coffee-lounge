@@ -107,6 +107,13 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.number().int().min(1).max(24),
     editable: true,
   },
+  'floor.locations': {
+    label: 'Locations (where guests sit)',
+    group: 'Tables',
+    hint: 'One per line, e.g. Lounge. Offered when an order is taken; give each table its location under Floor, Tables & QR codes',
+    schema: nameList,
+    editable: true,
+  },
   'billing.cash_rounding_unit': {
     label: 'Round bills to',
     group: 'Billing',

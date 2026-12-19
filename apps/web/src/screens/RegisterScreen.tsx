@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { api, messageOf } from '../api/client.ts';
 import { Field } from '../components/Field.tsx';
-import type { DeviceInfo } from '../auth/session.ts';
+import { rememberDevice, type DeviceInfo } from '../auth/session.ts';
 
 export function RegisterScreen() {
   const navigate = useNavigate();
@@ -20,8 +20,9 @@ export function RegisterScreen() {
   const register = useMutation({
     mutationFn: (value: string) =>
       api<DeviceInfo>('/devices/register', { method: 'POST', body: { code: value } }),
-    onSuccess: () => {
-      void navigate('/login', { replace: true });
+    onSuccess: (device) => {
+      rememberDevice(device.kind);
+      void navigate(device.kind === 'waiter' ? '/pin' : '/login', { replace: true });
     },
   });
   const thisPc = useQuery({

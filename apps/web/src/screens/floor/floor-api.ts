@@ -5,6 +5,15 @@ import { api, ApiError, type RequestOptions } from '../../api/client.ts';
 export type TableState =
   'available' | 'occupied' | 'checkout_requested' | 'checkout_locked' | 'blocked' | 'maintenance';
 
+/** How far the kitchen is with a table's open orders. */
+export type KitchenState = 'sent' | 'preparing' | 'ready' | null;
+
+export const KITCHEN_LABEL: Record<Exclude<KitchenState, null>, { text: string; chip: string }> = {
+  sent: { text: 'In the kitchen', chip: 'chip' },
+  preparing: { text: 'Preparing', chip: 'chip chip-info' },
+  ready: { text: 'Order ready', chip: 'chip chip-ok' },
+};
+
 export interface FloorTable {
   id: string;
   code: string;
@@ -22,6 +31,8 @@ export interface FloorTable {
     openedAt: string;
     guestPhones: number;
     stale: boolean;
+    location?: string | null;
+    kitchen?: KitchenState;
   } | null;
 }
 

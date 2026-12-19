@@ -5,13 +5,15 @@
  */
 import type { LiveHint } from './live-client.ts';
 
-export type NoticeKind = 'order' | 'urgent' | 'bill' | 'alert';
+export type NoticeKind = 'order' | 'ready' | 'urgent' | 'bill' | 'alert';
 
 export interface Notice {
   id: string;
   kind: NoticeKind;
   text: string;
   link: string | null;
+  /** The visit it is about, if any. */
+  session: string | null;
   at: number;
   read: boolean;
 }
@@ -20,7 +22,7 @@ const sessionOf = (topics: string[]): string | null =>
   topics.find((t) => t.startsWith('session:'))?.slice('session:'.length) ?? null;
 
 /** The notice a hint deserves, or null: most hints only refresh screens. */
-export function noticeFor(hint: LiveHint): Omit<Notice, 'id' | 'at' | 'read'> | null {
+export function noticeFor(hint: LiveHint): Omit<Notice, 'id' | 'at' | 'read' | 'session'> | null {
   const session = sessionOf(hint.topics);
   switch (hint.event) {
     case 'round.submitted':
@@ -28,6 +30,18 @@ export function noticeFor(hint: LiveHint): Omit<Notice, 'id' | 'at' | 'read'> | 
         kind: 'order',
         text: 'New guest order to accept',
         link: session ? `/sessions/${session}` : '/floor',
+      };
+    case 'round.placed':
+      return {
+        kind: 'order',
+        text: 'New order from a waiter',
+        link: session ? `/sessions/${session}` : '/floor',
+      };
+    case 'ticket.ready':
+      return {
+        kind: 'ready',
+        text: 'An order is ready',
+        link: session ? `/sessions/${session}` : '/pickup',
       };
     case 'round.escalated':
       return { kind: 'urgent', text: 'An order has waited too long', link: '/approvals' };
@@ -43,6 +57,11 @@ export function noticeFor(hint: LiveHint): Omit<Notice, 'id' | 'at' | 'read'> | 
       return null;
   }
 }
+
+/** The sender does not need to hear it: no order bell on waiter phones, no ready bell in the kitchen. */
+export const quietOn = (event: string, device: string | undefined): boolean =>
+  (event === 'round.placed' && device === 'waiter') ||
+  (event === 'ticket.ready' && device === 'kitchen');
 
 type Listener = () => void;
 
@@ -66,10 +85,18 @@ class NoticeStore {
     const key = `${hint.event}:${hint.entity?.id ?? hint.id}`;
     if (!n || this.seen.has(key)) return false;
     this.seen.add(key);
-    this.list = [{ ...n, id: hint.id || key, at: now, read: false }, ...this.list].slice(0, 30);
+    this.list = [
+      { ...n, session: sessionOf(hint.topics), id: hint.id || key, at: now, read: false },
+      ...this.list,
+    ].slice(0, 30);
     playSound(n.kind);
     this.emit();
     return true;
+  }
+
+  markRead(id: string): void {
+    this.list = this.list.map((n) => (n.id === id ? { ...n, read: true } : n));
+    this.emit();
   }
 
   markAllRead(): void {
@@ -114,6 +141,11 @@ const PATTERNS: Record<NoticeKind, [number, number][]> = {
   order: [
     [880, 0.12],
     [1175, 0.18],
+  ],
+  ready: [
+    [784, 0.12],
+    [988, 0.12],
+    [1319, 0.2],
   ],
   bill: [
     [660, 0.15],

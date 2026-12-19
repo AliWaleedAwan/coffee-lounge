@@ -135,6 +135,7 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
       'billing.cash_rounding_unit': '1.00',
       'brand.primary': '#6B4435',
       'display.clock_24h': false,
+      'floor.locations': ['Indoor sitting', 'Outdoor sitting', 'Lounge'],
       'inventory.count_variance_amount': '1000.00',
       'inventory.count_variance_pct': 2,
       'orders.escalation_minutes': 3,

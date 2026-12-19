@@ -32,10 +32,16 @@ export async function registerDevice(page: Page, code: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Register this device' })).toBeVisible();
   await page.getByLabel('Registration code').fill(code);
   await page.getByRole('button', { name: 'Register device' }).click();
-  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+  // A waiter device opens on the waiters' names (Dec 2026); the others on the login page.
+  await expect(
+    page.getByRole('heading', { name: /^(Log in|Who is (taking orders|using this device)\?)$/ }),
+  ).toBeVisible();
 }
 
 export async function logIn(page: Page, username: string, password: string): Promise<void> {
+  const withPassword = page.getByRole('link', { name: 'Log in with a password instead' });
+  await expect(withPassword.or(page.getByLabel('Username')).first()).toBeVisible();
+  if (await withPassword.isVisible()) await withPassword.click();
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();

@@ -8,7 +8,7 @@ import { Bell } from '../live/Bell.tsx';
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client.ts';
-import { permissionSet, recentUsers, roleLabel, useMe, type Me } from '../auth/session.ts';
+import { permissionSet, signInPath, roleLabel, useMe, type Me } from '../auth/session.ts';
 import { savedBranding, useBranding } from '../branding/brand.ts';
 import { BackupBanner } from '../connection/BackupBanner.tsx';
 import { ConnectionBanner } from '../connection/ConnectionBanner.tsx';
@@ -46,13 +46,7 @@ export function RequireSession() {
   if (error instanceof ApiError) {
     if (error.code === 'DEVICE_NOT_REGISTERED') return <Navigate to="/register" replace />;
     if (error.code === 'UNAUTHENTICATED') {
-      return (
-        <Navigate
-          to={recentUsers().length > 0 ? '/pin' : '/login'}
-          replace
-          state={{ from: location.pathname }}
-        />
-      );
+      return <Navigate to={signInPath()} replace state={{ from: location.pathname }} />;
     }
   }
   if (me.data) {
@@ -171,7 +165,7 @@ function Shell({ me }: { me: Me }) {
     onSettled: () => {
       clearDismissed();
       client.clear();
-      void navigate('/login', { replace: true });
+      void navigate(me.device.kind === 'waiter' ? '/pin' : '/login', { replace: true });
     },
   });
 

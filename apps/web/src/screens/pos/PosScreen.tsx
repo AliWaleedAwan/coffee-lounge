@@ -9,10 +9,12 @@
  * Complete sends what is new, prepares the bill, applies the discount and takes the payment in
  * one press. Keys: F2 complete (cash), F4 pending orders, F8 send to kitchen, / search.
  */
-import { Field } from '../../components/Field.tsx';
+import { Field, SelectField } from '../../components/Field.tsx';
+import { SessionLocation, useLocations, withLocation } from '../../components/Locations.tsx';
+import { notices } from '../../live/notifications.ts';
 import { Decimal, money } from '@cl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
@@ -140,8 +142,17 @@ function useClock(): Date {
   return now;
 }
 
-const orderName = (b: { tableName: string | null; customerName: string | null }) =>
-  b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : 'Takeaway');
+const orderName = (b: {
+  tableName: string | null;
+  customerName: string | null;
+  location?: string | null;
+}) =>
+  withLocation(
+    b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : 'Takeaway'),
+    b.location,
+  );
+
+const KITCHEN = { sent: 'in the kitchen', preparing: 'preparing', ready: 'ready' } as const;
 
 export function PosScreen() {
   const me = useSignedIn();
@@ -176,6 +187,9 @@ export function PosScreen() {
   const [dialog, setDialog] = useState<'pending' | 'pay' | 'void' | null>(null);
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  // Where a new order is served; once it exists its own location counts.
+  const locations = useLocations();
+  const [newLocation, setNewLocation] = useState('');
 
   const activeCategory = categories.find((c) => c.id === category) ?? categories[0];
   const shown = query.trim() ? searchItems(categories, query) : (activeCategory?.items ?? []);
@@ -239,7 +253,11 @@ export function PosScreen() {
   /** The order on screen, or a new takeaway; show = put it on screen (not when holding). */
   const ensureSession = async (show = true): Promise<string> => {
     if (sessionId) return sessionId;
-    const s = await post<{ id: string }>('/sessions/takeaway');
+    const s = await post<{ id: string }>(
+      '/sessions/takeaway',
+      newLocation ? { location: newLocation } : {},
+    );
+    setNewLocation('');
     if (show) setParams({ session: s.id });
     return s.id;
   };
@@ -332,6 +350,26 @@ export function PosScreen() {
             {b?.invoice.invoiceNo ? ` · Bill ${b.invoice.invoiceNo}` : ''}
           </span>
         </div>
+        <div className="pos-location">
+          {sessionId && b && !settled ? (
+            <SessionLocation
+              key={sessionId}
+              sessionId={sessionId}
+              location={b.session.location ?? null}
+              disabled={!permissions.has('orders.create')}
+            />
+          ) : !sessionId && locations.length > 0 ? (
+            <SelectField
+              label="Location"
+              value={newLocation}
+              options={[
+                { value: '', label: 'Takeaway' },
+                ...locations.map((l) => ({ value: l, label: l })),
+              ]}
+              onChange={setNewLocation}
+            />
+          ) : null}
+        </div>
         <div className="pos-clock" aria-live="off">
           <strong>{timeOf.format(now)}</strong>
           <span>{dateOf.format(now)}</span>
@@ -348,6 +386,16 @@ export function PosScreen() {
           New order
         </button>
       </header>
+
+      <NewOrderNotice
+        bills={bills.data?.items ?? []}
+        current={sessionId}
+        onOpen={(n) => {
+          if (n.waiting) void navigate('/approvals');
+          else openOrder(n.session);
+        }}
+        keep={cart.length > 0}
+      />
 
       <section className="pos-order" aria-label="This order">
         <input
@@ -828,6 +876,64 @@ export function PosScreen() {
   );
 }
 
+/**
+ * An order placed on a phone or tablet shows here by itself, with its table and place. Opening it
+ * is refused while new items wait on this screen, so nothing typed is lost.
+ */
+function NewOrderNotice({
+  bills,
+  current,
+  onOpen,
+  keep,
+}: {
+  bills: OpenBill[];
+  current: string | null;
+  onOpen: (n: { session: string; waiting: boolean }) => void;
+  keep: boolean;
+}) {
+  const list = useSyncExternalStore(notices.subscribe, notices.snapshot);
+  const fresh = list.filter((n) => n.kind === 'order' && !n.read && n.session !== null);
+  const latest = fresh[0];
+  const session = latest?.session;
+  if (!latest || !session) return null;
+  const bill = bills.find((b) => b.sessionId === session);
+  const waiting = (bill?.pendingRounds ?? 0) > 0;
+  return (
+    <div role="status" className="banner banner-info pos-notice">
+      <strong>New order{bill ? `: ${orderName(bill)}` : ''}</strong>
+      <span>
+        {waiting ? 'Waiting to be accepted' : 'Sent to the kitchen'}
+        {fresh.length > 1 ? ` · ${String(fresh.length - 1)} more` : ''}
+      </span>
+      <span className="topbar-spacer" />
+      {session !== current || waiting ? (
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={keep}
+          title={keep ? 'Send or hold the order on screen first' : undefined}
+          onClick={() => {
+            notices.markRead(latest.id);
+            onOpen({ session, waiting });
+          }}
+        >
+          {waiting ? 'Accept it' : 'Open'}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="btn btn-ghost"
+        aria-label="Close this message"
+        onClick={() => {
+          notices.markRead(latest.id);
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
 function Dialog({
   title,
   onClose,
@@ -944,6 +1050,11 @@ function PendingOrders({
                     {o.items} item{o.items === 1 ? '' : 's'}
                     {o.invoiceStatus === 'locked' ? ' · bill ready' : ''}
                     {o.billRequested ? ' · asked for the bill' : ''}
+                    {o.pendingRounds > 0
+                      ? ' · waiting to be accepted'
+                      : o.kitchen
+                        ? ` · ${KITCHEN[o.kitchen]}`
+                        : ''}
                   </div>
                 </td>
                 <td>{shortDate.format(new Date(o.openedAt))}</td>

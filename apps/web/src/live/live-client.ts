@@ -27,6 +27,8 @@ export interface LiveClientOptions {
   retryMs?: number;
   maxRetryMs?: number;
   random?: () => number;
+  /** The server writes at least every 15 s: silence this long means the stream is dead. */
+  staleMs?: number;
 }
 
 function parseHint(message: SseMessage): LiveHint | null {
@@ -60,12 +62,15 @@ export class LiveClient {
   private serverRetryMs: number | null = null;
   private stopped = true;
   private everOpened = false;
+  private lastHeard = 0;
+  private watchdog: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: LiveClientOptions) {
     this.options = {
       retryMs: 3_000,
       maxRetryMs: 30_000,
       random: Math.random,
+      staleMs: 45_000,
       fetchImpl: (input, init) => fetch(input, init),
       ...options,
     };
@@ -74,12 +79,47 @@ export class LiveClient {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', this.onVisible);
+    if (typeof window !== 'undefined') window.addEventListener('online', this.wake);
     void this.connect();
+  }
+
+  private readonly onVisible = (): void => {
+    if (document.visibilityState === 'visible') this.wake();
+  };
+
+  /** The phone woke up, or the Wi-Fi came back: connect again now unless the stream is alive. */
+  readonly wake = (): void => {
+    if (this.stopped || Date.now() - this.lastHeard < this.options.staleMs / 2) return;
+    this.reconnect();
+  };
+
+  /** Drops a stream that went silent (a sleeping phone gets no error) and opens a new one. */
+  private reconnect(): void {
+    clearTimeout(this.timer);
+    clearTimeout(this.watchdog);
+    this.controller?.abort();
+    this.options.onLost();
+    this.failures += 1; // the next open refetches every view
+    void this.connect();
+  }
+
+  private heard(): void {
+    this.lastHeard = Date.now();
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      if (!this.stopped) this.reconnect();
+    }, this.options.staleMs);
   }
 
   stop(): void {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.watchdog);
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', this.onVisible);
+    if (typeof window !== 'undefined') window.removeEventListener('online', this.wake);
     this.controller?.abort();
     this.controller = undefined;
   }
@@ -90,6 +130,7 @@ export class LiveClient {
     const parser = new SseParser();
     parser.lastEventId = this.lastEventId;
     let opened = false;
+    this.heard();
     try {
       // Holding a stream open is not user activity (the session idle timer keeps running).
       const headers: Record<string, string> = {
@@ -104,7 +145,7 @@ export class LiveClient {
         signal: controller.signal,
       });
       if (res.status === 401 || res.status === 403) {
-        this.stopped = true;
+        this.stop();
         this.options.onRefused(res.status);
         return;
       }
@@ -123,6 +164,7 @@ export class LiveClient {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        this.heard();
         for (const message of parser.push(value)) this.handle(message);
         this.lastEventId = parser.lastEventId;
         if (parser.retryMs !== null) this.serverRetryMs = parser.retryMs;
@@ -132,6 +174,7 @@ export class LiveClient {
       // network error, abort, or a bad status: reconnect below unless stopped
     }
     if (this.stopped || controller.signal.aborted) return;
+    clearTimeout(this.watchdog);
     if (opened || this.failures === 0) this.options.onLost();
     this.failures += 1;
     this.timer = setTimeout(() => void this.connect(), this.delay());

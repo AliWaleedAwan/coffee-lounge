@@ -11,6 +11,7 @@ import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { useSignedIn } from '../Shell.tsx';
 import {
   floorMessage,
+  KITCHEN_LABEL,
   sinceText,
   STATE_LABEL,
   useFloor,
@@ -178,9 +179,20 @@ function TableCard({
       <div className="section-head">
         <h2 id={headingId}>{table.name}</h2>
         <span className={state.chip}>{state.text}</span>
+        {session?.kitchen ? (
+          <span className={KITCHEN_LABEL[session.kitchen].chip}>
+            {KITCHEN_LABEL[session.kitchen].text}
+          </span>
+        ) : null}
         {session?.stale ? <span className="chip chip-warning">Open a long time</span> : null}
       </div>
       <dl className="kv">
+        {(session?.location ?? table.area) ? (
+          <>
+            <dt>Location</dt>
+            <dd>{session?.location ?? table.area}</dd>
+          </>
+        ) : null}
         <dt>Waiter</dt>
         <dd>{table.waiter ? table.waiter.name : 'Not assigned'}</dd>
         {session ? (

@@ -38,7 +38,7 @@ export interface SessionRow {
   opened_at: Date;
 }
 
-async function sessionChanged(
+export async function sessionChanged(
   tx: Tx,
   s: { id: string; table_id: string | null },
   extraTables: string[] = [],
@@ -248,7 +248,7 @@ export async function transferSession(
     });
   }
   const { rows } = await tx.query<SessionRow>(
-    `UPDATE cl.dining_sessions SET table_id = $2 WHERE id = $1
+    `UPDATE cl.dining_sessions SET table_id = $2, location = NULL WHERE id = $1
      RETURNING id::text, session_no, order_type, table_id::text, status, guest_count, opened_at`,
     [sessionId, input.toTableId],
   );
