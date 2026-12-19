@@ -15,6 +15,7 @@ import { ConnectionBanner } from '../connection/ConnectionBanner.tsx';
 import { LiveUpdates } from '../live/LiveUpdates.tsx';
 import { PrinterBanner } from './printing/PrinterBanner.tsx';
 import { visibleAreas, type Area } from '../nav/areas.ts';
+import { useTableSearch } from '../components/TableSearch.tsx';
 
 const MeContext = createContext<Me | null>(null);
 
@@ -177,6 +178,8 @@ function Shell({ me }: { me: Me }) {
   const location = useLocation();
   // The till fills the screen; the menu waits in a drop-down, closed (Dec 2026).
   const till = location.pathname === '/pos';
+  const mainRef = useRef<HTMLElement>(null);
+  useTableSearch(mainRef);
   return (
     <div className={till ? 'shell shell-till' : 'shell'}>
       <header className="topbar">
@@ -231,7 +234,7 @@ function Shell({ me }: { me: Me }) {
             ))}
           </nav>
         )}
-        <main className="main" id="main">
+        <main className="main" id="main" ref={mainRef}>
           <Outlet />
         </main>
       </div>

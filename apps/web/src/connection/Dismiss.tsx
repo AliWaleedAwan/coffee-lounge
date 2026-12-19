@@ -1,6 +1,6 @@
 /**
  * A banner the reader can close once seen (owner's request, Dec 2026). It stays closed until the
- * next login on this device, and only for the same problem: a new or changed problem shows
+ * next login on this device, and only for the same problem: a different problem shows
  * again. What was closed is kept in the bell, so it can still be read there.
  */
 import { useSyncExternalStore } from 'react';

@@ -27,7 +27,7 @@ export function BackupBanner({ canSeeHealth }: { canSeeHealth: boolean }) {
   const [isDismissed, dismiss] = useDismissed();
   const s = status.data;
   if (!s?.problem || !s.message) return null;
-  const key = `backup:${s.problem}:${s.message}`;
+  const key = `backup:${s.problem}`;
   if (isDismissed(key)) return null;
   return (
     <div role="alert" className="banner banner-danger">

@@ -19,8 +19,7 @@ export function PrinterBanner({
   const status = usePrinterStatus(canSee);
   const [isDismissed, dismiss] = useDismissed();
   if (!status.data) return null;
-  const keyOf = (p: { id: string; state: string; uncertain: number; lastError?: string | null }) =>
-    `printer:${p.id}:${p.state}:${String(p.uncertain)}:${p.lastError ?? ''}`;
+  const keyOf = (p: { id: string; state: string }) => `printer:${p.id}:${p.state}`;
   const troubled = status.data.printers.filter(
     (p) => (p.state !== 'ok' || p.uncertain > 0) && !isDismissed(keyOf(p)),
   );

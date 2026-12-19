@@ -138,6 +138,7 @@ a {
 }
 
 .field input,
+.table-search input,
 .field select {
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
@@ -1967,4 +1968,15 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Search above every list and long drop-down (Dec 2026). */
+.table-search {
+  margin: 0 0 0.5rem;
+}
+.table-search input,
+.select-search {
+  width: 100%;
+  max-width: 22rem;
+  margin-bottom: 0.35rem;
 }
