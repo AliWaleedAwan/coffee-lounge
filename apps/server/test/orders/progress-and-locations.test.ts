@@ -57,7 +57,11 @@ beforeAll(async () => {
      SELECT id, 'Regular', 500, true FROM i RETURNING id::text`,
   );
   variantId = rows[0]?.id ?? '';
-  const t = await call(owner, 'POST', '/tables', { code: 'L1', name: 'Lounge 1', area: 'Lounge' });
+  const t = await call(owner, 'POST', '/tables', {
+    code: 'L1',
+    name: 'Lounge 1',
+    area: 'Family Hall',
+  });
   tableId = String(t.body['id']);
   const s = await call(waiter, 'POST', `/tables/${tableId}/sessions`, {});
   sessionId = String(s.body['id']);
@@ -74,7 +78,7 @@ describe('an order from a tablet', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     const [topics] = await events('round.placed');
     expect(topics).toEqual(expect.arrayContaining(['cashier', 'floor', `session:${sessionId}`]));
-    expect(await table()).toMatchObject({ location: 'Lounge', kitchen: 'sent' });
+    expect(await table()).toMatchObject({ location: 'Family Hall', kitchen: 'sent' });
   });
 
   it('follows the kitchen: preparing, then ready, each told once', async () => {
@@ -83,7 +87,7 @@ describe('an order from a tablet', () => {
       where: string;
     }[];
     const ticket = queue[0];
-    expect(ticket?.where).toBe('Lounge 1 · Lounge');
+    expect(ticket?.where).toBe('Lounge 1 · Family Hall');
     const press = (step: string) => call(owner, 'POST', `/tickets/${ticket?.id ?? ''}/${step}`, {});
 
     expect((await press('start')).status).toBe(200);
@@ -109,36 +113,36 @@ describe('where an order is served', () => {
     const put = (location: string) =>
       call(waiter, 'PUT', `/sessions/${sessionId}/location`, { location });
     expect((await put('The moon')).status).toBe(400);
-    expect((await put('Outdoor sitting')).status).toBe(200);
+    expect((await put('Front Lawn')).status).toBe(200);
     const bill = await call(owner, 'GET', `/sessions/${sessionId}/bill`);
-    expect(bill.body['session']).toMatchObject({ location: 'Outdoor sitting' });
+    expect(bill.body['session']).toMatchObject({ location: 'Front Lawn' });
     const bills = (await call(owner, 'GET', '/bills')).body['items'] as Record<string, unknown>[];
-    expect(bills[0]).toMatchObject({ location: 'Outdoor sitting', kitchen: 'ready' });
+    expect(bills[0]).toMatchObject({ location: 'Front Lawn', kitchen: 'ready' });
   });
 
   it('moves with the guests to another table', async () => {
     const t = await call(owner, 'POST', '/tables', {
       code: 'I1',
       name: 'Indoor 1',
-      area: 'Indoor sitting',
+      area: 'Gazebo One',
     });
     const to = String(t.body['id']);
     const moved = await call(owner, 'POST', `/sessions/${sessionId}/transfer`, { toTableId: to });
     expect(moved.status, JSON.stringify(moved.body)).toBeLessThan(300);
     tableId = to;
-    expect(await table()).toMatchObject({ location: 'Indoor sitting' });
+    expect(await table()).toMatchObject({ location: 'Gazebo One' });
   });
 
   it('a takeaway at the till may name one; only a settings manager changes the list', async () => {
-    const s = await call(owner, 'POST', '/sessions/takeaway', { location: 'Lounge' });
+    const s = await call(owner, 'POST', '/sessions/takeaway', { location: 'Family Hall' });
     expect(s.status).toBe(201);
     const { rows } = await fx.pool.query<{ location: string }>(
       'SELECT location FROM cl.dining_sessions WHERE id = $1',
       [s.body['id']],
     );
-    expect(rows[0]?.location).toBe('Lounge');
-    expect((await call(waiter, 'GET', '/locations')).body['items']).toContain('Lounge');
-    const list = { value: ['Lounge', 'Roof'] };
+    expect(rows[0]?.location).toBe('Family Hall');
+    expect((await call(waiter, 'GET', '/locations')).body['items']).toContain('Family Hall');
+    const list = { value: ['Family Hall', 'Roof'] };
     expect((await call(waiter, 'PATCH', '/settings/floor.locations', list)).status).toBe(403);
   });
 });

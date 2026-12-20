@@ -107,6 +107,13 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.number().int().min(1).max(24),
     editable: true,
   },
+  'menu.show_photos': {
+    label: 'Show menu photos to guests and waiters',
+    group: 'Tables',
+    hint: 'Add a photo to an item under Menu. Items without a photo show just their name and price',
+    schema: z.boolean(),
+    editable: true,
+  },
   'floor.locations': {
     label: 'Locations (where guests sit)',
     group: 'Tables',

@@ -121,6 +121,16 @@ interface DesktopBridge {
   close?: () => void;
 }
 
+/**
+ * The main system: the counter app, a browser on the shop PC itself, or someone who looks after
+ * the system (owner, manager). Waiter, kitchen and other phones and tablets are not.
+ */
+function mainSystem(looksAfterSystem: boolean): boolean {
+  if (looksAfterSystem) return true;
+  if ((window as unknown as { coffeeLounge?: unknown }).coffeeLounge) return true;
+  return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+}
+
 /** Only in the counter app: large Minimize and Close buttons. */
 function WindowControls() {
   const bridge = (window as unknown as { coffeeLounge?: DesktopBridge }).coffeeLounge;
@@ -211,12 +221,17 @@ function Shell({ me }: { me: Me }) {
       </header>
       <div className="status-banners">
         <ConnectionBanner />
-        <BackupBanner canSeeHealth={permissions.has('system.health')} />
-        <PrinterBanner
-          canSee={permissions.has('kitchen.read')}
-          canFix={permissions.has('kitchen.reprint')}
-          canSetUp={permissions.has('printers.manage')}
-        />
+        {/* Backup and printer problems show on the main system only, never on a waiter's phone. */}
+        {mainSystem(permissions.has('system.health')) ? (
+          <>
+            <BackupBanner canSeeHealth={permissions.has('system.health')} />
+            <PrinterBanner
+              canSee={permissions.has('kitchen.read')}
+              canFix={permissions.has('kitchen.reprint')}
+              canSetUp={permissions.has('printers.manage')}
+            />
+          </>
+        ) : null}
       </div>
       <div className="shell-body">
         {till ? null : (

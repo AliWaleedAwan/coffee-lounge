@@ -6,6 +6,7 @@
  * are flagged in place and the cart is kept (AT-26).
  */
 import { useId, useState, type ReactNode } from 'react';
+import { API_BASE } from '../api/client.ts';
 import {
   addToCart,
   cartTotal,
@@ -40,6 +41,7 @@ export function Composer(props: ComposerProps) {
       <MenuPicker
         categories={props.categories}
         disabled={props.disabled}
+        photoBase={API_BASE}
         onAdd={(line) => {
           props.onCartChange(addToCart(props.cart, line));
         }}
@@ -236,6 +238,9 @@ export function MenuPicker({
                     <img
                       className="menu-row-photo"
                       src={`${photoBase}/${item.imageUrl}`}
+                      onError={(e) => {
+                        e.currentTarget.hidden = true;
+                      }}
                       alt=""
                       loading="lazy"
                     />
@@ -398,6 +403,9 @@ export function ItemSheet({
         <img
           className="menu-sheet-photo"
           src={`${photoBase}/${item.imageUrl}`}
+          onError={(e) => {
+            e.currentTarget.hidden = true;
+          }}
           alt={`Photo of ${item.name}`}
         />
       ) : null}

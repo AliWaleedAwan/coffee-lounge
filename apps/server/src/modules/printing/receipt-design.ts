@@ -114,6 +114,7 @@ function sample(shop: ReceiptData['shop'], layout: ReceiptLayout): ReceiptData {
     change: '335.00',
     delivery: null,
     footer: '',
+    customer: ['Guest name', '0300 0000000', 'Location: Family Hall'],
     layout,
   };
 }

@@ -95,5 +95,6 @@
 | `display.clock_24h` | false (times in AM/PM; true for 24-hour) | owner, Dec 2026 |
 | `refunds.reasons` | Wrong order · Quality · Cold or late · Order cancelled · Charged twice · Other | Phase 5 step 5.6 (refund form) |
 | `assets.categories` | Furniture · Cutlery & crockery · Kitchen equipment · Coffee equipment · Refrigeration · Devices & electronics · POS hardware · Decoration · Cleaning · Other | Phase 5 step 5.6 |
-| `floor.locations` | Indoor sitting · Outdoor sitting · Lounge | Owner, Dec 2026 (where an order is served) |
+| `floor.locations` | Family Hall · Bachelor Room · Gazebo One · Gazebo Two · Gazebo Three · Gazebo Four · Front Lawn · Side Lawn · Veranda Left Side · Veranda Right Side | Owner, Dec 2026 (where an order is served; the shop's own places) |
+| `menu.show_photos` | true | Owner, Dec 2026 (item photos on the guest's and the waiter's menu) |
 | `assets.locations` | Bar · Kitchen · Dining area · Store room · Office | Phase 5 step 5.6 |

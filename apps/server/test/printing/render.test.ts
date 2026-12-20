@@ -175,6 +175,26 @@ describe('receipt (AT-84)', () => {
     expect(text).toMatch(/Rs 4,995\.00$/m);
   });
 
+  it('a guest with no discount: their details, and no subtotal, discount or rounding lines', () => {
+    const text = golden(
+      'receipt-customer',
+      renderReceipt(
+        {
+          ...receipt,
+          discounts: [],
+          subtotal: receipt.subtotal,
+          total: receipt.subtotal,
+          rounding: '0.00',
+          customer: ['Guest name', '0300 0000000', 'Location: Family Hall'],
+        },
+        options,
+      ),
+    );
+    expect(text).toContain('Customer\nGuest name\n0300 0000000\nLocation: Family Hall');
+    expect(text).not.toMatch(/Subtotal|Discount|Rounding/);
+    for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(48);
+  });
+
   it('a reprint is labelled', () => {
     const text = golden('receipt-reprint', renderReceipt(receipt, { ...options, copyNo: 3 }));
     expect(text.split('\n')[0]).toBe('*** REPRINT #3 ***');

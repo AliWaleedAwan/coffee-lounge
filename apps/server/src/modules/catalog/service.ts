@@ -10,7 +10,8 @@ import type { Queryable } from '../../platform/db/pool.ts';
 import { withTransaction, type Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
-import { shopTimeZone } from '../../platform/settings.ts';
+import { readSetting, shopTimeZone } from '../../platform/settings.ts';
+import { z } from 'zod';
 import { stockAvailability, type OrderType } from '../stock/index.ts';
 import { bestPromotion, localMoment, type PromotionRule } from './promotions.ts';
 import { photoUrl } from './photos.ts';
@@ -1168,11 +1169,15 @@ export async function readMenu(db: pg.Pool, options: MenuOptions) {
   for (const v of variants.rows)
     variantsByItem.set(v.item_id, [...(variantsByItem.get(v.item_id) ?? []), v]);
 
+  // Settings can hide photos from guests and waiters; the menu editor always shows them.
+  const photos =
+    options.management ||
+    (await readSetting(db, 'menu.show_photos', z.boolean()).catch(() => true));
   const itemView = (item: (typeof items.rows)[number]) => ({
     id: item.id,
     name: item.name,
     description: item.description,
-    imageUrl: photoUrl(item.image_path),
+    imageUrl: photos ? photoUrl(item.image_path) : null,
     dietaryTags: item.dietary_tags,
     code: item.code,
     allowDineIn: item.allow_dine_in,

@@ -12,7 +12,6 @@ Invoice: INV-2026-000123               Table: T5
 ------------------------------------------------
 Subtotal                                5,550.00
 Discount (Staff 10%)                     -555.00
-Rounding                                    0.00
 TOTAL                                Rs 4,995.00
 Cash                                    5,000.00
 Change                                      5.00

@@ -151,6 +151,8 @@ export interface ReceiptData {
     collect: { amount: string; by: 'cash' | 'card' } | null;
   } | null;
   footer: string;
+  /** The guest's name, phone and where they sat, when known (not on a rider's slip). */
+  customer?: string[] | undefined;
   /** The owner's receipt design (Settings → Receipt design); without one, the standard layout. */
   layout?: ReceiptLayout | undefined;
 }
@@ -248,6 +250,11 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
       .bold(false);
     for (const part of r.delivery.deliverTo) for (const text of wrap(part, w)) doc.line(text);
   }
+  if (r.customer && r.customer.length > 0 && !r.delivery) {
+    doc.line(rule(w));
+    doc.bold(true).line('Customer').bold(false);
+    for (const part of r.customer) for (const text of wrap(part, w)) doc.line(text);
+  }
   doc.line(rule(w));
   for (const l of r.lines) {
     const price = amount(l.amount);
@@ -257,9 +264,10 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
     for (const mod of l.modifiers) doc.line(twoCols(`     ${mod.name}`, amount(mod.amount), w));
   }
   doc.line(rule(w));
-  doc.line(twoCols('Subtotal', amount(r.subtotal), w));
+  // No discount, no rounding: just the total, with no empty discount lines.
+  if (r.discounts.length > 0) doc.line(twoCols('Subtotal', amount(r.subtotal), w));
   for (const d of r.discounts) doc.line(twoCols(d.label, amount(`-${d.amount}`), w));
-  doc.line(twoCols('Rounding', amount(r.rounding), w));
+  if (Number(r.rounding) !== 0) doc.line(twoCols('Rounding', amount(r.rounding), w));
   doc
     .bold(true)
     .line(twoCols('TOTAL', `Rs ${amount(r.total)}`, w))

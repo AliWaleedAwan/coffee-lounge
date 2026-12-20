@@ -44,11 +44,12 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
     notes: string | null;
     payment_mode: string | null;
     rider: string | null;
+    location: string | null;
   }>(
     `SELECT i.invoice_no, i.status, coalesce(i.settled_at, i.locked_at) AS at, s.session_no, t.name AS table_name,
             u.display_name AS cashier, i.rounding_adjustment::text, i.total::text, i.paid_total::text,
             s.customer_name, s.customer_phone, d.address, d.landmark, d.notes, d.payment_mode,
-            r.display_name AS rider
+            r.display_name AS rider, coalesce(s.location, t.area) AS location
        FROM cl.invoices i JOIN cl.dining_sessions s ON s.id = i.session_id
        LEFT JOIN cl.dining_tables t ON t.id = s.table_id
        LEFT JOIN cl.users u ON u.id = coalesce(i.settled_by, i.locked_by)
@@ -188,6 +189,11 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
         }
       : null,
     footer: shop.footer,
+    customer: [
+      inv.customer_name,
+      inv.customer_phone,
+      inv.location ? `Location: ${inv.location}` : null,
+    ].filter((x): x is string => Boolean(x)),
     layout: shop.layout,
   };
 }

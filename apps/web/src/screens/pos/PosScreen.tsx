@@ -1,7 +1,7 @@
 /**
  * The cashier's till (owner's request, Dec 2026, modelled on the shop's old POS): one screen,
  * nothing to scroll for. The order on the left (sent items and new ones), the items of the
- * chosen category in the middle, categories and the quick menu on the right, and every action
+ * chosen category (or every item, compact) in the middle, categories on the right, and every action
  * in the bar at the bottom: totals, discount, paid and balance, send to kitchen, hold,
  * pending orders, complete, other payment, void, reprint and exit.
  *
@@ -14,7 +14,7 @@ import { SessionLocation, useLocations, withLocation } from '../../components/Lo
 import { notices } from '../../live/notifications.ts';
 import { Decimal, money } from '@cl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
@@ -29,7 +29,7 @@ import {
   type MenuCategory,
   type MenuItem,
 } from '../../order/cart.ts';
-import { ItemSheet, noteUse, quickLine, readUse, searchItems } from '../../order/Composer.tsx';
+import { ItemSheet, noteUse, quickLine, searchItems } from '../../order/Composer.tsx';
 import { useBill, useOpenBills, type Bill, type OpenBill } from '../counter/counter-api.ts';
 import { useSignedIn } from '../Shell.tsx';
 
@@ -178,6 +178,8 @@ export function PosScreen() {
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [discountPct, setDiscountPct] = useState('');
+  // The discount box shows only after the cashier presses Discount.
+  const [discountOpen, setDiscountOpen] = useState(false);
   const [paidInput, setPaidInput] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -191,14 +193,14 @@ export function PosScreen() {
   const locations = useLocations();
   const [newLocation, setNewLocation] = useState('');
 
-  const activeCategory = categories.find((c) => c.id === category) ?? categories[0];
-  const shown = query.trim() ? searchItems(categories, query) : (activeCategory?.items ?? []);
-  const use = readUse();
-  const quick = categories
-    .flatMap((c) => c.items)
-    .filter((i) => (use[i.id] ?? 0) > 0)
-    .sort((a, b) => (use[b.id] ?? 0) - (use[a.id] ?? 0))
-    .slice(0, 8);
+  // No category chosen: every item, grouped by category, so the whole menu fits one screen.
+  const activeCategory = categories.find((c) => c.id === category);
+  const groups: { name: string | null; items: MenuItem[] }[] = query.trim()
+    ? [{ name: null, items: searchItems(categories, query) }]
+    : activeCategory
+      ? [{ name: null, items: activeCategory.items }]
+      : categories.map((c) => ({ name: c.name, items: c.items }));
+  const shown = groups.flatMap((g) => g.items);
 
   const b = bill.data;
   const locked = b?.invoice.status === 'locked';
@@ -244,6 +246,7 @@ export function PosScreen() {
   const openOrder = (id: string | null) => {
     setCart([]);
     setDiscountPct('');
+    setDiscountOpen(false);
     setPaidInput('');
     setDone(null);
     setError(null);
@@ -539,10 +542,10 @@ export function PosScreen() {
 
       <section
         className="pos-items"
-        aria-label={query ? 'Search results' : (activeCategory?.name ?? 'Items')}
+        aria-label={query ? 'Search results' : (activeCategory?.name ?? 'All items')}
       >
         <h2 className="pos-items-title">
-          {query ? `Search: ${query}` : (activeCategory?.name ?? 'Menu')}
+          {query ? `Search: ${query}` : (activeCategory?.name ?? 'All items')}
         </h2>
         {menu.isError ? (
           <div role="alert" className="banner banner-danger">
@@ -550,59 +553,53 @@ export function PosScreen() {
           </div>
         ) : null}
         <div className="pos-grid">
-          {shown.map((item) => {
-            const v = item.variants.find((x) => x.isDefault) ?? item.variants[0];
-            const soldOut = !item.variants.some((x) => x.available);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="pos-tile"
-                disabled={!canOrder || soldOut || !writes}
-                onClick={() => {
-                  add(item);
-                }}
-              >
-                <span className="pos-tile-name">
-                  {item.code ? <span className="muted">{item.code} </span> : null}
-                  {item.name}
-                </span>
-                <span className="pos-tile-price">
-                  {soldOut ? 'Sold out' : v ? rupees(v.promotionPrice ?? v.price) : ''}
-                  {item.variants.length > 1 || item.modifierGroups.length > 0 ? ' …' : ''}
-                </span>
-                <span className="pos-tile-add" aria-hidden="true">
-                  +
-                </span>
-              </button>
-            );
-          })}
+          {groups.map((g) => (
+            <Fragment key={g.name ?? 'items'}>
+              {g.name && g.items.length > 0 ? <h3 className="pos-group">{g.name}</h3> : null}
+              {g.items.map((item) => {
+                const v = item.variants.find((x) => x.isDefault) ?? item.variants[0];
+                const soldOut = !item.variants.some((x) => x.available);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="pos-tile"
+                    disabled={!canOrder || soldOut || !writes}
+                    onClick={() => {
+                      add(item);
+                    }}
+                  >
+                    <span className="pos-tile-name">
+                      {item.code ? <span className="muted">{item.code} </span> : null}
+                      {item.name}
+                    </span>
+                    <span className="pos-tile-price">
+                      {soldOut ? 'Sold out' : v ? rupees(v.promotionPrice ?? v.price) : ''}
+                      {item.variants.length > 1 || item.modifierGroups.length > 0 ? ' …' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
         </div>
         {shown.length === 0 && menu.data ? <p className="muted">No items here.</p> : null}
       </section>
 
-      <aside className="pos-side" aria-label="Categories and quick menu">
-        {quick.length > 0 ? (
-          <div className="pos-quick">
-            <h2>Quick menu</h2>
-            {quick.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="pos-quick-item"
-                disabled={!canOrder || !writes}
-                onClick={() => {
-                  add(item);
-                }}
-              >
-                <span>{item.name}</span>
-                <span aria-hidden="true">+</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
+      <aside className="pos-side" aria-label="Categories">
         <h2>Categories</h2>
         <div className="pos-cats">
+          <button
+            type="button"
+            className="pos-cat"
+            aria-pressed={!query && !activeCategory}
+            onClick={() => {
+              setCategory(null);
+              setQuery('');
+            }}
+          >
+            All items
+          </button>
           {categories.map((c) => (
             <button
               key={c.id}
@@ -626,29 +623,31 @@ export function PosScreen() {
             <dt>Total</dt>
             <dd>{rupees(money.format(total))}</dd>
           </div>
-          <div>
-            <dt>
-              <label htmlFor="pos-discount">Discount %</label>
-            </dt>
-            <dd>
-              {existingDiscount.gt(0) ? (
-                <>−{rupees(money.format(existingDiscount))}</>
-              ) : (
-                <input
-                  id="pos-discount"
-                  inputMode="decimal"
-                  className="pos-input"
-                  placeholder="0"
-                  aria-invalid={!pctOk}
-                  value={discountPct}
-                  disabled={settled || !permissions.has('discounts.apply')}
-                  onChange={(e) => {
-                    setDiscountPct(e.target.value);
-                  }}
-                />
-              )}
-            </dd>
-          </div>
+          {existingDiscount.gt(0) || discountOpen ? (
+            <div>
+              <dt>
+                <label htmlFor="pos-discount">Discount %</label>
+              </dt>
+              <dd>
+                {existingDiscount.gt(0) ? (
+                  <>−{rupees(money.format(existingDiscount))}</>
+                ) : (
+                  <input
+                    id="pos-discount"
+                    inputMode="decimal"
+                    className="pos-input"
+                    placeholder="0"
+                    aria-invalid={!pctOk}
+                    value={discountPct}
+                    disabled={settled || !permissions.has('discounts.apply')}
+                    onChange={(e) => {
+                      setDiscountPct(e.target.value);
+                    }}
+                  />
+                )}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>Payable</dt>
             <dd className="pos-payable">{rupees(money.format(payable))}</dd>
@@ -680,6 +679,19 @@ export function PosScreen() {
           </div>
         </dl>
         <div className="pos-actions">
+          {permissions.has('discounts.apply') && existingDiscount.eq(0) && !settled ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-pressed={discountOpen}
+              onClick={() => {
+                if (discountOpen) setDiscountPct('');
+                setDiscountOpen(!discountOpen);
+              }}
+            >
+              {discountOpen ? 'No discount' : 'Discount'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-secondary"
