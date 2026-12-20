@@ -16,7 +16,7 @@ test('the owner records an expense with its bill, then corrects it', async ({ pa
 
   await page.getByRole('button', { name: 'Record an expense' }).click();
   const form = page.getByRole('form', { name: 'Record an expense' });
-  await form.getByLabel('Category').selectOption({ label: 'Utilities' });
+  await form.getByLabel('Category', { exact: true }).selectOption({ label: 'Utilities' });
   await form.getByLabel('Amount (Rs)').fill('12500');
   await form.getByLabel('Paid by').selectOption({ label: 'Transfer' });
   await form.getByLabel('Provider').selectOption({ label: 'Bank' });

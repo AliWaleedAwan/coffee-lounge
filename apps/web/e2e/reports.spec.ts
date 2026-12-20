@@ -69,6 +69,7 @@ test('the owner overview, a tile to its report, and a day down to its items', as
   await expectAccessible(page, 'sales by day');
 
   await page.getByLabel('Period').selectOption({ label: 'Today' });
+  await expect(days.getByRole('row')).toHaveCount(3); // heading, today, total: the new period is in
   await days.getByRole('row').nth(1).getByRole('button').click();
   // A day opens its bills; a bill opens its lines.
   await expect(page.getByLabel('Report', { exact: true })).toHaveValue(/./);
@@ -135,7 +136,7 @@ test('the owner overview, a tile to its report, and a day down to its items', as
   await expectAccessible(page, 'stock on hand');
   await page.getByLabel('Report', { exact: true }).selectOption({ label: 'Audit log' });
   await page.getByLabel('Period').selectOption({ label: 'Today' });
-  await page.getByLabel('Record').selectOption('invoice');
+  await page.getByLabel('Record', { exact: true }).selectOption('invoice');
   const audit = page.getByRole('table', { name: 'Audit log' });
   await expect(audit.getByRole('row', { name: /invoice\.settle/ }).first()).toBeVisible();
 });

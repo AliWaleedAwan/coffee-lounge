@@ -81,6 +81,7 @@ test('a code made on the Devices page registers a waiter phone with waiter-only 
     const pin = s.staff.find((u) => u.username === 'sara')?.pin ?? '';
     for (const d of pin) await phonePage.getByRole('button', { name: d, exact: true }).click();
     await phonePage.getByRole('button', { name: 'Enter' }).click();
+    await expect(phonePage.getByRole('navigation', { name: 'Main' })).toBeVisible();
     expect(await navLabels(phonePage)).toEqual(['Floor', 'Approvals', 'Pickup']);
     await expect(phonePage.getByText('Sara · Waiter')).toBeVisible();
     await expectAccessible(phonePage, 'waiter shell on a phone');
@@ -136,6 +137,8 @@ test('PIN switch on a shared device, by keyboard, offers recent users only', asy
   for (const d of ali.pin) await page.getByRole('button', { name: d, exact: true }).click();
   await page.getByRole('button', { name: 'Enter' }).click();
   await expect(page.getByText('Ali · Cashier')).toBeVisible();
+  // A cashier lands on the till, where the menu is a closed drop-down.
+  await page.getByRole('button', { name: '☰ Menu' }).click();
   expect(await navLabels(page)).toContain('Bills & payments');
 });
 

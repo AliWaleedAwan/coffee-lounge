@@ -60,7 +60,9 @@ test('counter by keyboard: find, prepare, cash with change; then a split payment
   await page.keyboard.press('F2');
   await expect(page.getByText('Ready to pay')).toBeVisible();
   await page.keyboard.press('F4');
-  await expect(page.getByLabel('Cash received')).toBeFocused();
+  await expect(
+    page.getByRole('form', { name: 'Take payment' }).getByLabel('Cash received'),
+  ).toBeFocused();
   await page.keyboard.type('2000');
   await expect(page.locator('.change-due')).toContainText('Rs 700');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/counter-cash.png`, fullPage: true });

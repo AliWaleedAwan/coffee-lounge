@@ -146,7 +146,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/lines/:id/pickup` | `kitchen.pickup` |
 | POST | `/lines/:id/serve` | `orders.serve` |
 | POST | `/lines/:id/void` | `orders.void` |
-| GET | `/locations` | session |
+| GET | `/locations` | `tables.read` |
 | GET | `/mail/account` | `settings.mailbox` |
 | PUT | `/mail/account` | `settings.mailbox` |
 | POST | `/mail/test` | `settings.mailbox` |

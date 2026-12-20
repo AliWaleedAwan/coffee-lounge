@@ -43,7 +43,7 @@ test('a card-on-delivery order from phone call to delivered', async ({ page }) =
   await page.getByLabel('Customer phone').fill('0321 7654321');
   await page.getByLabel('Address').fill('House 9, Street 3, Johar Town');
   await page.getByRole('button', { name: 'Create and add items' }).click();
-  await expect(page.getByRole('heading', { name: /^Delivery · S-/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Delivery · \d/ })).toBeVisible();
   await page.getByRole('tab', { name: 'Delivery menu' }).click();
   await page
     .getByRole('button', { name: /Beef nihari/ })
@@ -55,7 +55,7 @@ test('a card-on-delivery order from phone call to delivered', async ({ page }) =
 
   // The board: phone masked; dispatch waits for the kitchen.
   await page.getByRole('link', { name: '← Deliveries' }).click();
-  const card = page.getByRole('article', { name: /^Delivery S-/ }).filter({ hasText: 'Sana' });
+  const card = page.getByRole('article', { name: /^Delivery \d/ }).filter({ hasText: 'Sana' });
   await expect(card).toContainText('•••• •••4321');
   await expect(card).not.toContainText('7654321');
   await expect(card).toContainText('1 item not picked up yet.');

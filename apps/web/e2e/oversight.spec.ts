@@ -28,7 +28,7 @@ test('users & roles, the effective-permission preview and the audit log', async 
   await expectAccessible(page, 'users');
 
   const add = person.getByRole('form', { name: 'Add an override' });
-  await add.getByLabel('Permission').selectOption('payments.refund_request');
+  await add.getByLabel('Permission', { exact: true }).selectOption('payments.refund_request');
   await add.getByLabel('Effect').selectOption('deny');
   await add.getByLabel('Why').fill('Refunds paused for this cashier');
   await add.getByRole('button', { name: 'Add override' }).click();

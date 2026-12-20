@@ -222,7 +222,9 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
   );
 
   // Where orders are served (Dec 2026): the list is kept in Settings; whoever takes orders picks.
-  app.get('/locations', async () => ({ items: await locationChoices(pool) }));
+  app.get('/locations', { config: { permission: 'tables.read' } }, async () => ({
+    items: await locationChoices(pool),
+  }));
 
   app.put(
     '/sessions/:id/location',
