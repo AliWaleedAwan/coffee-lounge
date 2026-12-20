@@ -14,7 +14,11 @@ env:
   RELEASES_REPO: AliWaleedAwan/coffee-lounge-releases
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: checks
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
