@@ -34,6 +34,29 @@ export const SESSION_IDLE_MS: Record<DeviceKind, number> = {
   manager: 5 * MINUTE,
   kitchen: 12 * 60 * MINUTE, // device-bound kitchen screen (inactive while D-33 holds)
 };
+/** The owner's setting for each kind, in minutes (0 = never); the kitchen keeps its own. */
+const LOGOUT_SETTING: Partial<Record<DeviceKind, string>> = {
+  reception: 'security.logout_counter_minutes',
+  inventory: 'security.logout_counter_minutes',
+  manager: 'security.logout_manager_minutes',
+  waiter: 'security.logout_waiter_minutes',
+};
+
+/** Seconds a session may sit idle on this kind of device, as the owner set it. */
+export async function idleSeconds(db: Queryable, kind: DeviceKind): Promise<number> {
+  const key = LOGOUT_SETTING[kind];
+  if (!key) return SESSION_IDLE_MS[kind] / 1000;
+  const { rows } = await db.query<{ value: unknown }>(
+    'SELECT value FROM cl.system_settings WHERE key = $1',
+    [key],
+  );
+  const minutes = rows[0]?.value;
+  // A missing or damaged value falls back to the built-in one rather than locking everyone out.
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0 || minutes > 720)
+    return SESSION_IDLE_MS[kind] / 1000;
+  return minutes === 0 ? SESSION_ABSOLUTE_MS / 1000 : minutes * 60;
+}
+
 export const REGISTRATION_CODE_TTL_MS = 10 * MINUTE;
 export const STEP_UP_TTL_MS = 2 * MINUTE;
 const MAX_FAILURES = 5;
@@ -250,6 +273,64 @@ export async function createRegistrationCode(
   throw new Error('could not create a unique registration code');
 }
 
+/**
+ * The counter PC registers itself (owner's request, Nov 2026: setup entirely in the app). Only
+ * a request from this PC's own address qualifies: the server runs on the counter PC, and
+ * trustProxy is off, so no other device can claim it. Every other device still needs a code.
+ */
+const THIS_PC = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+export function isThisPc(ip: string | undefined): boolean {
+  return ip !== undefined && THIS_PC.has(ip);
+}
+
+async function activeOwner(db: Queryable): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT id::text FROM cl.users WHERE is_owner AND status = 'active' ORDER BY users.id LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Whether this request may register its device as the counter PC without a code. */
+export async function thisPcCanRegister(db: Queryable, ip: string | undefined): Promise<boolean> {
+  return isThisPc(ip) && (await activeOwner(db)) !== null;
+}
+
+export async function registerThisPc(
+  pool: pg.Pool,
+  facts: RequestFacts,
+): Promise<{ token: string; device: DeviceInfo }> {
+  if (!isThisPc(facts.ip)) {
+    throw new AppError('FORBIDDEN', 'Only the counter PC itself registers without a code');
+  }
+  const { token, hash } = newToken();
+  return withTransaction(pool, async (tx) => {
+    const owner = await activeOwner(tx);
+    if (!owner) throw new AppError('VALIDATION_FAILED', 'Create the owner account first');
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO cl.devices (name, kind, ownership, token_hash, registered_by)
+       VALUES ('Counter PC', 'reception', 'shop', $1, $2) RETURNING id::text`,
+      [hash, owner],
+    );
+    const deviceId = rows[0]?.id ?? '';
+    await audit(tx, SYSTEM, facts, {
+      action: 'device.register_this_pc',
+      entityType: 'device',
+      entityId: deviceId,
+      after: { name: 'Counter PC', kind: 'reception', ownership: 'shop' },
+    });
+    return {
+      token,
+      device: {
+        id: deviceId,
+        name: 'Counter PC',
+        kind: 'reception',
+        ownership: 'shop',
+        status: 'active',
+      },
+    };
+  });
+}
+
 export async function registerDevice(
   pool: pg.Pool,
   code: string,
@@ -456,7 +537,7 @@ async function startSession(
     `INSERT INTO cl.auth_sessions (token_hash, user_id, device_id, idle_expires_at, absolute_expires_at)
      VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5))
      RETURNING id::text`,
-    [hash, user.id, device.id, SESSION_IDLE_MS[device.kind] / 1000, SESSION_ABSOLUTE_MS / 1000],
+    [hash, user.id, device.id, await idleSeconds(tx, device.kind), SESSION_ABSOLUTE_MS / 1000],
   );
   await tx.query('UPDATE cl.users SET last_login_at = now() WHERE id = $1', [user.id]);
   await writeAudit(
@@ -524,6 +605,100 @@ export async function pinSwitch(
 }
 
 /**
+ * Waiters on a waiter device (owner's request, Dec 2026): no username or password. The phone is
+ * registered to the shop already; the waiter taps their name, and types their PIN if a manager
+ * gave them one. Only people who are waiters and nothing more get in without a PIN: anyone with
+ * another role or an extra permission needs one ('ask' until it is set). Never an owner.
+ */
+export type WaiterEntry = 'open' | 'pin' | 'ask';
+
+const WAITERS_SQL = `SELECT u.id::text, u.username, u.display_name AS name,
+            CASE WHEN u.pin_hash IS NOT NULL THEN 'pin'
+                 WHEN EXISTS (SELECT 1 FROM cl.user_roles x JOIN cl.roles xr ON xr.id = x.role_id
+                               WHERE x.user_id = u.id AND xr.key <> 'waiter')
+                   OR EXISTS (SELECT 1 FROM cl.user_permission_overrides o
+                               WHERE o.user_id = u.id AND o.effect = 'grant') THEN 'ask'
+                 ELSE 'open' END AS entry
+       FROM cl.users u
+       JOIN cl.user_roles ur ON ur.user_id = u.id
+       JOIN cl.roles r ON r.id = ur.role_id AND r.key = 'waiter'
+      WHERE u.status = 'active' AND NOT u.is_owner`;
+
+export async function waitersOn(
+  db: Queryable,
+  device: DeviceInfo,
+): Promise<{
+  available: boolean;
+  items: { username: string; name: string; entry: WaiterEntry }[];
+}> {
+  if (device.kind !== 'waiter') return { available: false, items: [] };
+  const { rows } = await db.query<{ username: string; name: string; entry: WaiterEntry }>(
+    `${WAITERS_SQL} ORDER BY u.display_name`,
+  );
+  return {
+    available: rows.length > 0,
+    items: rows.map((r) => ({ username: r.username, name: r.name, entry: r.entry })),
+  };
+}
+
+export async function waiterLogin(
+  pool: pg.Pool,
+  device: DeviceInfo,
+  input: { username: string; pin?: string | undefined },
+  facts: RequestFacts,
+): Promise<{ token: string; userId: string }> {
+  if (device.kind !== 'waiter')
+    throw new AppError('FORBIDDEN', 'Only a waiter phone or tablet logs in this way');
+  const outcome = await withTransaction(pool, async (tx) => {
+    const user = await lockUser(tx, { username: input.username });
+    const { rows } = await tx.query<{ entry: WaiterEntry }>(`${WAITERS_SQL} AND u.id = $1`, [
+      user?.id ?? '0',
+    ]);
+    const entry = rows[0]?.entry;
+    if (!user || !entry) {
+      return {
+        ok: false as const,
+        error: new AppError('UNAUTHENTICATED', 'That name is not on the waiters’ list any more'),
+      };
+    }
+    if (entry === 'ask') {
+      return {
+        ok: false as const,
+        error: new AppError('FORBIDDEN', 'Ask a manager to give you a PIN first'),
+      };
+    }
+    if (entry === 'pin') {
+      const check = await checkSecret(tx, user, input.pin ?? '', 'pin', facts);
+      if (!check.ok) return check;
+    }
+    const how = entry === 'pin' ? 'waiter_pin' : 'waiter_tap';
+    return {
+      ok: true as const,
+      token: await startSession(tx, user, device, facts, how),
+      userId: user.id,
+    };
+  });
+  if (!outcome.ok) throw outcome.error;
+  return { token: outcome.token, userId: outcome.userId };
+}
+
+/** Demo mode (modules/demo): become one of the made-up people, without a secret. */
+export async function startDemoSession(
+  pool: pg.Pool,
+  device: DeviceInfo,
+  username: string,
+  demoUserIds: readonly string[],
+  facts: RequestFacts,
+): Promise<string> {
+  return withTransaction(pool, async (tx) => {
+    const user = await lockUser(tx, { username });
+    if (!user || !demoUserIds.includes(user.id))
+      throw new AppError('NOT_FOUND', 'No such demo person');
+    return startSession(tx, user, device, facts, 'demo_switch');
+  });
+}
+
+/**
  * Resolves a session cookie on a device; null when missing, expired, revoked or mismatched.
  * `extend: false` (background reads the user did not trigger) leaves the idle timer
  * running, so an unattended device still locks (SECURITY.md, RBAC.md §4).
@@ -553,7 +728,7 @@ export async function sessionForToken(
         AND u.id = s.user_id AND u.status = 'active'
       RETURNING s.id::text AS session_id, u.id::text AS user_id, u.username, u.display_name,
                 u.is_owner, u.must_change_password`,
-    [hashToken(token), device.id, SESSION_IDLE_MS[device.kind] / 1000, extend],
+    [hashToken(token), device.id, await idleSeconds(db, device.kind), extend],
   );
   const row = rows[0];
   if (!row) return null;
@@ -796,6 +971,31 @@ export async function listUsers(db: Queryable): Promise<UserSummary[]> {
   return rows;
 }
 
+/**
+ * Who a manager may look after (owner's request, Dec 2026): staff below them only. The owner
+ * looks after managers and other owners; a manager never creates, disables, resets or changes
+ * the permissions of another manager or of the owner.
+ */
+export const STAFF_ROLES = ['waiter', 'cashier', 'inventory_clerk', 'kitchen'] as const;
+
+async function requireStaffBelow(tx: Tx, auth: AuthContext, userId: string): Promise<void> {
+  if (auth.user.isOwner) return;
+  const { rows } = await tx.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM (
+       SELECT 1 FROM cl.users WHERE id = $1 AND is_owner
+       UNION ALL
+       SELECT 1 FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
+        WHERE ur.user_id = $1 AND r.key <> ALL($2::text[])) x`,
+    [userId, STAFF_ROLES],
+  );
+  if ((rows[0]?.n ?? 0) > 0) {
+    throw new AppError(
+      'FORBIDDEN',
+      'Only the owner can change a manager or the owner. Managers look after cashiers, waiters, kitchen and stock staff.',
+    );
+  }
+}
+
 export async function createUser(
   pool: pg.Pool,
   auth: AuthContext,
@@ -814,6 +1014,14 @@ export async function createUser(
   const makesOwner = input.roles.includes('owner');
   if (makesOwner && !auth.user.isOwner)
     throw new AppError('FORBIDDEN', 'Only an owner can create an owner');
+  if (
+    !auth.user.isOwner &&
+    input.roles.some((role) => !(STAFF_ROLES as readonly string[]).includes(role))
+  )
+    throw new AppError(
+      'FORBIDDEN',
+      'Only the owner can create a manager. Managers add cashiers, waiters, kitchen and stock staff.',
+    );
   const [passwordHash, pinHash] = await Promise.all([
     hashSecret(input.password),
     input.pin === undefined ? Promise.resolve(null) : hashSecret(input.pin),
@@ -864,6 +1072,7 @@ export async function setUserStatus(
       if (!row) throw new AppError('NOT_FOUND', 'No such user');
       if (row.is_owner && !auth.user.isOwner)
         throw new AppError('FORBIDDEN', 'Only an owner can change an owner');
+      await requireStaffBelow(tx, auth, userId);
       if (status === 'disabled') {
         await tx.query(
           `UPDATE cl.auth_sessions SET revoked_at = now(), revoke_reason = 'user_disabled'
@@ -885,6 +1094,24 @@ export async function setUserStatus(
   }
 }
 
+/** Only an owner hands out what RBAC.md keeps from a role or from everyone but the owner. */
+async function requireOwnerForSensitive(
+  tx: Tx,
+  auth: AuthContext,
+  permissionKey: string,
+  roleKey: string | null,
+): Promise<void> {
+  if (auth.user.isOwner) return;
+  const { rows } = await tx.query(
+    `SELECT 1 FROM cl.permissions p
+      WHERE p.key = $1 AND (p.is_protected OR EXISTS (
+        SELECT 1 FROM cl.role_permission_policy x JOIN cl.roles r ON r.id = x.role_id
+         WHERE x.permission_key = p.key AND x.policy = 'forbidden' AND ($2::text IS NULL OR r.key = $2)))`,
+    [permissionKey, roleKey],
+  );
+  if (rows.length > 0) throw new AppError('FORBIDDEN', 'Only an owner can give this permission');
+}
+
 export async function setPermissionOverride(
   pool: pg.Pool,
   auth: AuthContext,
@@ -893,6 +1120,9 @@ export async function setPermissionOverride(
 ): Promise<void> {
   try {
     await withTransaction(pool, async (tx) => {
+      await requireStaffBelow(tx, auth, input.userId);
+      if (input.effect === 'grant')
+        await requireOwnerForSensitive(tx, auth, input.permissionKey, null);
       const { rows: before } = await tx.query<{ effect: string }>(
         'SELECT effect FROM cl.user_permission_overrides WHERE user_id = $1 AND permission_key = $2',
         [input.userId, input.permissionKey],
@@ -927,6 +1157,7 @@ export async function removePermissionOverride(
   facts: RequestFacts,
 ): Promise<void> {
   await withTransaction(pool, async (tx) => {
+    await requireStaffBelow(tx, auth, input.userId);
     const { rows } = await tx.query<{ effect: string }>(
       'DELETE FROM cl.user_permission_overrides WHERE user_id = $1 AND permission_key = $2 RETURNING effect',
       [input.userId, input.permissionKey],
@@ -1080,6 +1311,18 @@ export async function setUserRoles(
   }
 }
 
+/** The limits some permissions have in a role (0002): given back with them when switched on again. */
+const ROLE_LIMITS: Readonly<Record<string, Record<string, string>>> = {
+  'waiter:sessions.reset_guests': { tables: 'own' },
+  'waiter:orders.accept': { acceptance: 'assigned_tables' },
+  'cashier:orders.accept': { acceptance: 'cashier' },
+  'waiter:orders.void': { tables: 'own' },
+  'waiter:invoices.read': { tables: 'own' },
+  'manager:discounts.apply': { limit: 'role' },
+  'cashier:discounts.apply': { limit: 'role' },
+  'cashier:cash_shifts.operate': { shift: 'own' },
+};
+
 /** Adds or removes a permission of a role; RBAC.md ✕ and owner-only (🔒) are refused by the database. */
 export async function setRoleGrant(
   pool: pg.Pool,
@@ -1098,10 +1341,17 @@ export async function setRoleGrant(
       );
       const role = rows[0];
       if (!role) throw new AppError('NOT_FOUND', 'No such role');
+      if (input.granted)
+        await requireOwnerForSensitive(tx, auth, input.permissionKey, input.roleKey);
       const changed = input.granted
         ? await tx.query(
-            `INSERT INTO cl.role_permissions (role_id, permission_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-            [role.id, input.permissionKey],
+            `INSERT INTO cl.role_permissions (role_id, permission_key, scope) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING`,
+            [
+              role.id,
+              input.permissionKey,
+              ROLE_LIMITS[`${input.roleKey}:${input.permissionKey}`] ?? null,
+            ],
           )
         : await tx.query(
             'DELETE FROM cl.role_permissions WHERE role_id = $1 AND permission_key = $2',
@@ -1121,6 +1371,67 @@ export async function setRoleGrant(
     if (pgCode(error) === '23503') throw new AppError('NOT_FOUND', 'Unknown permission');
     translateDbError(error);
   }
+}
+
+/**
+ * Someone who may approve or manage must not be reset by anyone but an owner: the new PIN would
+ * let the resetter act as them (RBAC review, step 5.6).
+ */
+async function requireNoExtraPower(tx: Tx, auth: AuthContext, userId: string): Promise<void> {
+  if (auth.user.isOwner) return;
+  const { rows: power } = await tx.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM (
+           SELECT 1 FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
+            WHERE ur.user_id = $1 AND r.key NOT IN ('waiter', 'cashier', 'inventory_clerk', 'kitchen')
+           UNION ALL
+           SELECT 1 FROM cl.user_permission_overrides o WHERE o.user_id = $1 AND o.effect = 'grant') x`,
+    [userId],
+  );
+  if ((power[0]?.n ?? 0) > 0) {
+    throw new AppError(
+      'FORBIDDEN',
+      'Only the owner can reset a manager or someone with extra permissions',
+    );
+  }
+}
+
+/**
+ * Gives a member of staff a PIN, or takes it away (users.manage): the manager's way to decide
+ * which waiters type one. The same limits as resetting a password; their sessions end.
+ */
+export async function setUserPin(
+  pool: pg.Pool,
+  auth: AuthContext,
+  input: { userId: string; pin: string | null },
+  facts: RequestFacts,
+): Promise<void> {
+  const problem = input.pin === null ? null : pinProblem(input.pin);
+  if (problem) throw new AppError('VALIDATION_FAILED', problem);
+  if (input.userId === auth.user.id)
+    throw new AppError('VALIDATION_FAILED', 'Change your own PIN on your account page');
+  const pinHash = input.pin === null ? null : await hashSecret(input.pin);
+  await withTransaction(pool, async (tx) => {
+    const user = await lockUser(tx, { id: input.userId });
+    if (!user) throw new AppError('NOT_FOUND', 'No such user');
+    if (user.is_owner && !auth.user.isOwner)
+      throw new AppError('FORBIDDEN', 'Only an owner can reset an owner');
+    await requireNoExtraPower(tx, auth, input.userId);
+    await tx.query(
+      `UPDATE cl.users SET pin_hash = $2, failed_attempts = 0, locked_until = NULL, updated_at = now()
+        WHERE id = $1`,
+      [input.userId, pinHash],
+    );
+    await tx.query(
+      `UPDATE cl.auth_sessions SET revoked_at = now(), revoke_reason = 'credentials_reset'
+        WHERE user_id = $1 AND revoked_at IS NULL`,
+      [input.userId],
+    );
+    await audit(tx, userActor(auth), facts, {
+      action: input.pin === null ? 'user.pin_remove' : 'user.pin_set',
+      entityType: 'user',
+      entityId: input.userId,
+    });
+  });
 }
 
 /** A forgotten password or PIN (users.manage): new ones, changed at the next login; sessions end. */
@@ -1153,24 +1464,7 @@ export async function resetCredentials(
     if (user.is_owner && !auth.user.isOwner) {
       throw new AppError('FORBIDDEN', 'Only an owner can reset an owner');
     }
-    // Someone who may approve or manage must not be reset by anyone but an owner: the new
-    // PIN would let the resetter act as them (RBAC review, step 5.6).
-    if (!auth.user.isOwner) {
-      const { rows: power } = await tx.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM (
-           SELECT 1 FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
-            WHERE ur.user_id = $1 AND r.key NOT IN ('waiter', 'cashier', 'inventory_clerk', 'kitchen')
-           UNION ALL
-           SELECT 1 FROM cl.user_permission_overrides o WHERE o.user_id = $1 AND o.effect = 'grant') x`,
-        [input.userId],
-      );
-      if ((power[0]?.n ?? 0) > 0) {
-        throw new AppError(
-          'FORBIDDEN',
-          'Only the owner can reset a manager or someone with extra permissions',
-        );
-      }
-    }
+    await requireNoExtraPower(tx, auth, input.userId);
     await tx.query(
       `UPDATE cl.users SET password_hash = $2, pin_hash = COALESCE($3, pin_hash), must_change_password = true,
               failed_attempts = 0, locked_until = NULL, updated_at = now()

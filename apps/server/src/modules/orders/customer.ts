@@ -26,6 +26,7 @@ import {
   requestBill,
   resolveEntry,
   setGuestCookie,
+  setSessionLocation,
   type GuestContext,
 } from '../floor/index.ts';
 import { submitRound, withdrawRound, type CommandContext } from './rounds.ts';
@@ -82,6 +83,8 @@ export async function customerOrderRoutes(
           lines: linesSchema,
           /** Counter QR: a name to call the order out by (optional, D-05). */
           customerName: z.string().trim().min(1).max(40).optional(),
+          /** Where they sit, if not their table’s own place. */
+          location: z.string().trim().min(1).max(60).optional(),
         })
         .strict(),
       request.body,
@@ -125,6 +128,7 @@ export async function customerOrderRoutes(
           issued.token = joined.token;
           tokenId = joined.tokenId;
         }
+        if (body.location) await setSessionLocation(tx, { kind: 'guest' }, session, body.location);
         const round = await submitRound(tx, ctx, {
           session,
           submitter: { kind: 'guest', tokenId },
@@ -193,14 +197,17 @@ export async function customerOrderRoutes(
     );
     const { rows } = await pool.query<{
       requested: Date | null;
+      location: string | null;
       invoice_no: string | null;
       pay_by: Date | null;
     }>(
       `SELECT s.checkout_requested_at AS requested, i.invoice_no,
+              COALESCE(s.location, t.area) AS location,
               (SELECT min(r.submitted_at) + make_interval(mins => $2) FROM cl.order_rounds r
                 WHERE r.session_id = s.id AND r.status = 'pending_approval'
                   AND s.order_type = 'takeaway' AND s.opened_via = 'qr') AS pay_by
-         FROM cl.dining_sessions s LEFT JOIN cl.invoices i ON i.session_id = s.id WHERE s.id = $1`,
+         FROM cl.dining_sessions s LEFT JOIN cl.invoices i ON i.session_id = s.id
+         LEFT JOIN cl.dining_tables t ON t.id = s.table_id WHERE s.id = $1`,
       [visit.session.id, expiry],
     );
     const extra = rows[0];
@@ -208,6 +215,7 @@ export async function customerOrderRoutes(
       session: {
         sessionNo: visit.session.session_no,
         orderType: visit.session.order_type,
+        location: extra?.location ?? null,
         status: visit.session.status,
         openedAt: visit.session.opened_at.toISOString(),
         billRequested: (extra?.requested ?? null) !== null,

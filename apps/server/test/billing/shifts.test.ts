@@ -170,9 +170,14 @@ describe('a shift from float to approved count (AT-37)', () => {
       variance: '-20.00',
     });
 
-    // Cash stops with the shift.
-    expect((await pay(cashier, { method: 'cash', tendered: '500' })).body).toMatchObject({
-      code: 'NO_OPEN_CASH_SHIFT',
+    // Cash after the close goes into a new shift, never the closed one (Dec 2026).
+    const after = await pay(cashier, { method: 'cash', tendered: '500' });
+    expect(after.status, JSON.stringify(after.body)).toBe(201);
+    const next = await current(cashier);
+    expect(next?.['id']).not.toBe(shiftId);
+    expect(next).toMatchObject({ openingFloat: '0.00' });
+    await staff(cashier, 'POST', `/cash-shifts/${String(next?.['id'])}/close`, {
+      countedCash: String(next?.['expectedCash']),
     });
     expect(
       (
@@ -307,6 +312,12 @@ describe('the till count is final', () => {
       });
       const { failed } = tally(outcomes);
       expect(failed.filter((f) => f !== 'NO_OPEN_CASH_SHIFT')).toEqual([]);
+      // A payment after the close opened a new shift: close it for the next run.
+      const left = await current(owner);
+      if (left && left['id'] !== shiftId)
+        await staff(owner, 'POST', `/cash-shifts/${String(left['id'])}/close`, {
+          countedCash: String(left['expectedCash']),
+        });
       const { rows } = await fx.pool.query<{ expected: string; paid: string }>(
         `SELECT s.expected_cash::text AS expected,
                 (SELECT coalesce(sum(amount), 0)::text FROM cl.payments WHERE cash_shift_id = s.id) AS paid

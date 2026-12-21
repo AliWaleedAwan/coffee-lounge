@@ -55,9 +55,9 @@ test('a guest orders by QR, staff accept it, and a waiter adds a round', async (
   await guest.getByRole('button', { name: 'View menu' }).click();
   await expect(guest).toHaveURL(/\/order$/);
   await guest.getByRole('tab', { name: 'Patio menu' }).click();
-  await expect(guest.getByRole('button', { name: /House latte/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: /^House latte/ })).toBeVisible();
   await expectAccessible(guest, 'guest menu');
-  await guest.getByRole('button', { name: /House latte/ }).click();
+  await guest.getByRole('button', { name: /^House latte/ }).click();
   await guest.getByLabel('Note for the kitchen (optional)').fill('Extra hot');
   await guest.getByRole('button', { name: /^Add/ }).click();
   await guest.getByRole('button', { name: /View order · 1 item/ }).click();
@@ -86,9 +86,9 @@ test('a guest orders by QR, staff accept it, and a waiter adds a round', async (
     .getByRole('region', { name: 'Patio' })
     .getByRole('link', { name: /Orders/ })
     .click();
-  await expect(page.getByRole('heading', { name: /Patio · S-/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Patio · \d/ })).toBeVisible();
   await page.getByRole('tab', { name: 'Patio menu' }).click();
-  await page.getByRole('button', { name: /Mineral water/ }).click();
+  await page.getByRole('button', { name: /^Mineral water/ }).click();
   await page.getByRole('button', { name: /^Add/ }).click();
   await page.getByRole('button', { name: 'Send to kitchen' }).click();
   await expect(page.getByText('Accepted so far Rs 550')).toBeVisible();

@@ -43,7 +43,7 @@ Guest token reset: `sessions.reset_guests` revokes all live tokens of the sessio
 | Actor role | May accept/reject |
 |---|---|
 | Owner, Manager | Any round |
-| Waiter | Dine-in rounds at tables **currently assigned to them** (`table_assignments`, read under lock) |
+| Waiter | Dine-in rounds at tables **currently assigned to them, or to nobody** (`table_assignments`, read under lock) |
 | Cashier | Takeaway and delivery rounds; dine-in rounds at **unassigned** tables; any round with `escalated_at` set |
 
 Several staff may see the same round. **Exactly one R3/R4 can succeed**: the row lock + `WHERE status='pending_approval'` guard makes later attempts return `ROUND_ALREADY_DECIDED` with who/when.

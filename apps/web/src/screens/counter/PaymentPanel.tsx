@@ -78,11 +78,7 @@ export function PaymentPanel({
     writes &&
     !pay.isPending &&
     amountOk &&
-    (method === 'cash'
-      ? tenderedOk && shift !== null
-      : transfer
-        ? reference.trim() !== '' && seen
-        : true);
+    (method === 'cash' ? tenderedOk : transfer ? reference.trim() !== '' && seen : true);
 
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();
@@ -138,9 +134,9 @@ export function PaymentPanel({
       {method === 'cash' ? (
         <>
           {shift === null ? (
-            <div role="alert" className="banner banner-warning">
-              No cash shift is open. Open it above, or take card or transfer.
-            </div>
+            <p className="muted">
+              No cash shift is open: this payment opens one with Rs 0 in the drawer.
+            </p>
           ) : null}
           <Field
             ref={focusRef}

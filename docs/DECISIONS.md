@@ -1,8 +1,8 @@
 # Coffee Lounge — Decision Log
 
 > Authoritative list of decisions used by the design. Updated 19 Oct 2026 (Gate G0 approved).
-> **CONFIRMED** = owner-approved. **ACCEPTED RISK** = owner chose to proceed knowing the risk. **Gate G1 approved 19 Oct 2026: every provisional default in §3 and every review point in phase-1/PLAN.md was accepted as proposed, so all of §3 is now CONFIRMED.**
-> History and reasoning: `docs/phase-0/` (especially 10-decision-register and 11-decision-record-01).
+> **CONFIRMED** = owner-approved. **ACCEPTED RISK** = owner chose to proceed knowing the risk. **Gate G1 approved 19 Oct 2026: every provisional default in §3 and every review point of the Phase 1 plan was accepted as proposed, so all of §3 is now CONFIRMED.**
+> History and reasoning: `docs/phase-0/` (10-decision-register and 11-decision-record-01).
 
 ## 1. Confirmed client decisions (SRS DEC-01 … DEC-14)
 
@@ -31,7 +31,7 @@
 | D-05 | Delivery: staff-entered (phone/WhatsApp/walk-in); all customer fields optional; no fee; own riders; prepaid / COD / card on delivery; manager resolves failures | CONFIRMED |
 | D-05b | Takeaway pay-first; counter QR for guests | CONFIRMED |
 | D-06 | Out-of-stock pending round → reject whole round | CONFIRMED |
-| D-07 | Waiters accept for assigned tables; cashiers for takeaway/delivery/unassigned; managers all; one atomic acceptance; staff rounds go straight to kitchen | CONFIRMED |
+| D-07 | Waiters accept for tables assigned to them or to nobody (the latter: owner, Dec 2026); cashiers for takeaway/delivery/unassigned; managers all; one atomic acceptance; staff rounds go straight to kitchen | CONFIRMED |
 | D-11 | One shared Wi-Fi for guests and staff | CONFIRMED |
 | D-26 | Single kitchen station | CONFIRMED |
 | D-29 | Inventory clerk enters/updates data weekly (incremental) | CONFIRMED |
@@ -87,8 +87,14 @@
 | `billing.cash_rounding_unit` | 1.00 | D-16 |
 | `inventory.count_variance_pct` / `_amount` | 2 % / Rs 1,000 | D-18 |
 | `privacy.delivery_pii_retention_months` | 12 | D-25 |
+| `security.logout_counter_minutes` | 10 (0 = never; a login still ends after 12 h) | Owner, Nov 2026 (RBAC.md §4) |
+| `security.logout_manager_minutes` | 5 | Owner, Nov 2026 |
+| `security.logout_waiter_minutes` | 5 | Owner, Nov 2026 |
 | `shop.business_hours` | 00:00–00:00 (always open until the owner sets the hours; guests order by QR only within them) | AT-130 |
 | `brand.primary` | #6B4435 (Coffee) | DEC-14 |
+| `display.clock_24h` | false (times in AM/PM; true for 24-hour) | owner, Dec 2026 |
 | `refunds.reasons` | Wrong order · Quality · Cold or late · Order cancelled · Charged twice · Other | Phase 5 step 5.6 (refund form) |
-| `assets.categories` | Coffee equipment · Refrigeration · Kitchen equipment · Furniture · POS hardware · Other | Phase 5 step 5.6 |
+| `assets.categories` | Furniture · Cutlery & crockery · Kitchen equipment · Coffee equipment · Refrigeration · Devices & electronics · POS hardware · Decoration · Cleaning · Other | Phase 5 step 5.6 |
+| `floor.locations` | Family Hall · Bachelor Room · Gazebo One · Gazebo Two · Gazebo Three · Gazebo Four · Front Lawn · Side Lawn · Veranda Left Side · Veranda Right Side | Owner, Dec 2026 (where an order is served; the shop's own places) |
+| `menu.show_photos` | true | Owner, Dec 2026 (item photos on the guest's and the waiter's menu) |
 | `assets.locations` | Bar · Kitchen · Dining area · Store room · Office | Phase 5 step 5.6 |

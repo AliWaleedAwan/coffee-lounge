@@ -45,11 +45,7 @@ test('two guests at the counter QR; Accept & pay one, reject the other', async (
     await guest.getByRole('button', { name: 'View menu' }).click();
     await guest.getByRole('tab', { name: 'Counter QR menu' }).click();
     for (let i = 0; i < qty; i++) {
-      await guest
-        .getByRole('button', { name: /Rose tea/ })
-        .first()
-        .click();
-      await guest.getByRole('button', { name: /^Add/ }).click();
+      await guest.getByRole('button', { name: 'Add one Rose tea' }).click();
     }
     await guest.getByRole('button', { name: /View order/ }).click();
     await guest.getByRole('button', { name: 'Send, then pay at the counter' }).click();

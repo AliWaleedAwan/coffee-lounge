@@ -3,15 +3,16 @@
  * open, move or close sessions carry an Idempotency-Key. Waiters whose permission is
  * scoped to their own tables (RBAC.md §1.3) may act only on tables assigned to them.
  */
-import { networkInterfaces } from 'node:os';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
 import { withTransaction, type Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { handleCommand } from '../../platform/idempotency.ts';
+import { shopBase } from '../../platform/shop-address.ts';
 import { parseInput } from '../../platform/validation.ts';
 import { authOf, factsOf, type AuthContext } from '../identity/index.ts';
+import { locationChoices, locationName, setSessionLocation } from './locations.ts';
 import * as sessions from './sessions.ts';
 import * as tables from './tables.ts';
 import { readFloor } from './view.ts';
@@ -24,7 +25,7 @@ const tableFields = {
     .trim()
     .regex(/^[A-Za-z0-9-]{1,12}$/, 'letters, digits and - (up to 12)'),
   name: z.string().trim().min(1).max(40),
-  area: z.string().trim().max(40).nullable().optional(),
+  area: z.string().trim().min(1).max(60).nullable().optional(),
   seats: z.number().int().min(1).max(50).nullable().optional(),
   layoutX: z.number().int().min(0).max(10_000).nullable().optional(),
   layoutY: z.number().int().min(0).max(10_000).nullable().optional(),
@@ -44,8 +45,9 @@ function whoOf(request: FastifyRequest): tables.Who {
 const idParam = (request: FastifyRequest) => parseInput(z.object({ id }), request.params).id;
 
 /**
- * For a permission granted only for the waiter's own tables: the table must be assigned
- * to this user now. Unscoped grants pass.
+ * For a permission granted only for the waiter's own tables: the table must be assigned to
+ * this user now, or to nobody (owner, Dec 2026: without assignments every waiter serves every
+ * table). Another waiter's table stays theirs. Unscoped grants pass.
  */
 async function requireTableScope(
   tx: Tx,
@@ -58,20 +60,12 @@ async function requireTableScope(
   if (grant.scopes === 'all') return;
   if (tableId !== null && grant.scopes.some((s) => s['tables'] === 'own')) {
     const { rows } = await tx.query(
-      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id = $2 AND ended_at IS NULL',
+      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id <> $2 AND ended_at IS NULL',
       [tableId, auth.user.id],
     );
-    if (rows.length > 0) return;
+    if (rows.length === 0) return;
   }
-  throw new AppError('FORBIDDEN', 'This table is not assigned to you');
-}
-
-/** First LAN IPv4 address of this PC (the static address guests reach, LOCAL_LAN_HOSTING.md §2). */
-function lanAddress(): string | null {
-  for (const list of Object.values(networkInterfaces())) {
-    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  }
-  return null;
+  throw new AppError('FORBIDDEN', 'This table is assigned to another waiter');
 }
 
 export interface FloorRouteOptions {
@@ -85,13 +79,8 @@ export interface FloorRouteOptions {
 export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptions): Promise<void> {
   const { pool } = options;
   const now = options.now ?? (() => new Date());
-  const guestBase = (request: FastifyRequest): string | null => {
-    if (options.guestBaseUrl) return options.guestBaseUrl;
-    const host = request.hostname.replace(/:\d+$/, '');
-    const usable =
-      host && !['localhost', '127.0.0.1', '[::1]'].includes(host) ? host : lanAddress();
-    return usable ? `http://${usable}:${String(options.customerPort ?? 8080)}` : null;
-  };
+  const guestBase = (request: FastifyRequest): string | null =>
+    shopBase(request, options.guestBaseUrl, options.customerPort);
 
   // ------------------------------------------------------------ floor
   app.get('/floor', { config: { permission: 'tables.read' } }, async () => readFloor(pool, now()));
@@ -208,7 +197,12 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
     { config: { permission: 'orders.create' } },
     async (request, reply) => {
       const body = parseInput(
-        z.object({ customerName: z.string().trim().min(1).max(40).optional() }).strict(),
+        z
+          .object({
+            customerName: z.string().trim().min(1).max(40).optional(),
+            location: locationName.optional(),
+          })
+          .strict(),
         request.body ?? {},
       );
       const who = whoOf(request);
@@ -217,13 +211,51 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
         request,
         reply,
         { scope: 'session.takeaway', actorRef: `user:${who.actor.userId}`, payload: body },
-        async (tx) => ({
-          status: 201,
-          body: sessions.sessionView(await sessions.openTakeawaySession(tx, who, body)),
-        }),
+        async (tx) => {
+          const session = await sessions.openTakeawaySession(tx, who, {
+            customerName: body.customerName,
+          });
+          if (body.location) await setSessionLocation(tx, who, session, body.location);
+          return { status: 201, body: sessions.sessionView(session) };
+        },
       );
     },
   );
+
+  // Where orders are served (Dec 2026): the list is kept in Settings; whoever takes orders picks.
+  app.get('/locations', { config: { permission: 'tables.read' } }, async () => ({
+    items: await locationChoices(pool),
+  }));
+
+  app.put(
+    '/sessions/:id/location',
+    { config: { permission: 'orders.create' } },
+    async (request) => {
+      const sessionId = idParam(request);
+      const body = parseInput(z.object({ location: locationName }).strict(), request.body);
+      return withTransaction(pool, async (tx) => {
+        const session = await sessions.lockActiveSession(tx, sessionId);
+        await setSessionLocation(tx, whoOf(request), session, body.location);
+        return { location: body.location };
+      });
+    },
+  );
+
+  // Correcting how many guests sit at an open table (Dec 2026).
+  app.put('/sessions/:id/guests', { config: { permission: 'orders.create' } }, async (request) => {
+    const sessionId = idParam(request);
+    const body = parseInput(
+      z.object({ guestCount: z.number().int().min(1).max(50) }).strict(),
+      request.body,
+    );
+    const auth = authOf(request);
+    return withTransaction(pool, async (tx) => {
+      const session = await sessions.lockActiveSession(tx, sessionId);
+      await requireTableScope(tx, auth, 'orders.create', session.table_id);
+      await sessions.setGuestCount(tx, whoOf(request), session, body.guestCount);
+      return { guestCount: body.guestCount };
+    });
+  });
 
   app.get('/sessions', { config: { permission: 'orders.read_all' } }, async (request) => {
     parseInput(z.object({ status: z.literal('active').optional() }).strict(), request.query);

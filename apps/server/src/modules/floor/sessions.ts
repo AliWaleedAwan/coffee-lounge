@@ -38,7 +38,7 @@ export interface SessionRow {
   opened_at: Date;
 }
 
-async function sessionChanged(
+export async function sessionChanged(
   tx: Tx,
   s: { id: string; table_id: string | null },
   extraTables: string[] = [],
@@ -54,7 +54,9 @@ async function sessionChanged(
 
 async function nextSessionNo(tx: Tx, businessDate: string): Promise<string> {
   const n = await tx.nextNumber('session', businessDate);
-  return `S-${businessDate.replaceAll('-', '')}-${n.padStart(4, '0')}`;
+  // DDMM + the day's order (12120023): what the old till printed (owner's request, Dec 2026).
+  const [, month = '', day = ''] = businessDate.split('-');
+  return `${day}${month}${n.padStart(4, '0')}`;
 }
 
 /** The table, locked; refuses archived tables and, for QR guests, unavailable ones. */
@@ -246,7 +248,7 @@ export async function transferSession(
     });
   }
   const { rows } = await tx.query<SessionRow>(
-    `UPDATE cl.dining_sessions SET table_id = $2 WHERE id = $1
+    `UPDATE cl.dining_sessions SET table_id = $2, location = NULL WHERE id = $1
      RETURNING id::text, session_no, order_type, table_id::text, status, guest_count, opened_at`,
     [sessionId, input.toTableId],
   );
@@ -381,6 +383,28 @@ export async function cancelSession(
   await sessionChanged(tx, session);
 }
 
+/** How many guests sit at the table, corrected after it was opened. The caller holds the lock. */
+export async function setGuestCount(
+  tx: Tx,
+  who: Who,
+  session: SessionRow,
+  guestCount: number,
+): Promise<void> {
+  if (session.guest_count === guestCount) return;
+  await tx.query('UPDATE cl.dining_sessions SET guest_count = $2 WHERE id = $1', [
+    session.id,
+    guestCount,
+  ]);
+  await writeAudit(tx, who, {
+    action: 'session.guests',
+    entityType: 'dining_session',
+    entityId: session.id,
+    before: { guestCount: session.guest_count },
+    after: { guestCount },
+  });
+  await sessionChanged(tx, session);
+}
+
 // ---------------------------------------------------------------- checkout (step 3.7)
 
 /** S5 / S6: the bill was prepared (locked) or reopened. The caller holds the session lock. */
@@ -464,6 +488,18 @@ export async function requestBill(
       { action: 'session.bill_request', entityType: 'dining_session', entityId: session.id },
     );
     await sessionChanged(tx, session);
+    // The bell on staff devices (owner's request, Dec 2026).
+    await publish(tx, {
+      type: 'session.bill_requested',
+      entityType: 'dining_session',
+      entityId: session.id,
+      topics: [
+        'floor',
+        'cashier',
+        `session:${session.id}`,
+        ...(session.table_id ? [`table:${session.table_id}`] : []),
+      ],
+    });
   }
   return { status: 'checkout_requested', requestedAt: rows[0]?.at.toISOString() ?? '' };
 }

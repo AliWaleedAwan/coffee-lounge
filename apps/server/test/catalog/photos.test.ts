@@ -72,6 +72,34 @@ describe('menu item photos', () => {
     expect(anonymous.statusCode).toBeGreaterThanOrEqual(401);
   });
 
+  it('Settings can hide photos from the guest and waiter menu; the menu editor keeps them', async () => {
+    await put(PNG);
+    const liveItem = async () => {
+      const res = await owner.call({ method: 'GET', url: '/api/staff/v1/menu' });
+      const menu = res.json<{
+        categories: { items: { id: string; imageUrl: string | null }[] }[];
+      }>();
+      return menu.categories.flatMap((c) => c.items).find((i) => i.id === itemId);
+    };
+    const setPhotos = async (value: boolean) => {
+      const list = await owner.call({ method: 'GET', url: '/api/staff/v1/settings' });
+      const found = list
+        .json<{ items: { key: string; version: number }[] }>()
+        .items.find((i) => i.key === 'menu.show_photos');
+      return owner.call({
+        method: 'PATCH',
+        url: '/api/staff/v1/settings/menu.show_photos',
+        payload: { value, expectedVersion: found?.version },
+      });
+    };
+    expect((await liveItem())?.imageUrl).toMatch(/^menu-photos\//);
+    expect((await setPhotos(false)).statusCode).toBe(200);
+    expect((await liveItem())?.imageUrl).toBeNull();
+    expect((await catalogItem())?.imageUrl).toMatch(/^menu-photos\//);
+    expect((await setPhotos(true)).statusCode).toBe(200);
+    expect((await liveItem())?.imageUrl).toMatch(/^menu-photos\//);
+  });
+
   it('takes the type from the bytes and refuses anything else, or a file over 2 MB', async () => {
     expect((await put(JPEG, 'image/png')).json<{ imageUrl: string }>().imageUrl).toMatch(/\.jpg$/);
     expect((await put(Buffer.from('<svg/>'), 'image/png')).statusCode).toBe(400);

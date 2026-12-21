@@ -151,16 +151,23 @@ export interface ReceiptData {
     collect: { amount: string; by: 'cash' | 'card' } | null;
   } | null;
   footer: string;
+  /** The guest's name, phone and where they sat, when known (not on a rider's slip). */
+  customer?: string[] | undefined;
   /** The owner's receipt design (Settings → Receipt design); without one, the standard layout. */
   layout?: ReceiptLayout | undefined;
 }
 
 /** A block of the owner's own text: each line of `text` is printed, wrapped to the paper. */
+export type ReceiptSize = 'normal' | 'wide' | 'big' | 'x3' | 'x4';
+
+/** Printed on every receipt under the owner's own text. Not part of any design: nobody edits it. */
+export const POWERED_BY = 'Powered by Eerel. www.eerel.com 03284147552';
+
 export interface ReceiptBlock {
   text: string;
   align: Align;
   bold: boolean;
-  size: 'normal' | 'wide' | 'big';
+  size: ReceiptSize;
 }
 
 export interface ReceiptLayout {
@@ -168,7 +175,9 @@ export interface ReceiptLayout {
   header: ReceiptBlock[];
   /** Printed after the totals, in place of the one-line footer. */
   footer: ReceiptBlock[];
-  shopNameSize: 'normal' | 'wide' | 'big';
+  shopNameSize: ReceiptSize;
+  /** The shop's logo, above its name: base64 of 1-bit rows (the screen prepares it). */
+  logo?: { width: number; height: number; data: string } | undefined;
   showContact: boolean;
   showCashier: boolean;
 }
@@ -177,11 +186,14 @@ const SIZE = {
   normal: {},
   wide: { width: true },
   big: { width: true, height: true },
+  x3: { width: 3, height: 3 },
+  x4: { width: 4, height: 4 },
 } as const;
+const ACROSS: Record<ReceiptSize, number> = { normal: 1, wide: 2, big: 2, x3: 3, x4: 4 };
 
 function block(doc: EscPos, b: ReceiptBlock, w: number): void {
   // Double width halves the characters a line holds.
-  const width = b.size === 'normal' ? w : Math.floor(w / 2);
+  const width = Math.floor(w / ACROSS[b.size]);
   doc.align(b.align).bold(b.bold).size(SIZE[b.size]);
   for (const part of b.text.split('\n')) {
     const lines = part.trim() ? wrap(part.trim(), width) : [''];
@@ -200,13 +212,18 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
   const doc = new EscPos();
   const layout = r.layout;
   reprintBanner(doc, o.copyNo);
-  doc
-    .align('center')
-    .bold(true)
-    .size(SIZE[layout?.shopNameSize ?? 'wide'])
-    .line(r.shop.name.toUpperCase())
-    .size({})
-    .bold(false);
+  if (layout?.logo) {
+    doc.align('center').raster({
+      width: layout.logo.width,
+      height: layout.logo.height,
+      data: Buffer.from(layout.logo.data, 'base64'),
+    });
+  }
+  const nameSize = layout?.shopNameSize ?? 'wide';
+  doc.align('center').bold(true).size(SIZE[nameSize]);
+  for (const text of wrap(r.shop.name.toUpperCase(), Math.floor(w / ACROSS[nameSize])))
+    doc.line(text);
+  doc.size({}).bold(false);
   const contact = [r.shop.addressLine, r.shop.phone]
     .filter((x): x is string => Boolean(x))
     .join('  ·  ');
@@ -233,6 +250,11 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
       .bold(false);
     for (const part of r.delivery.deliverTo) for (const text of wrap(part, w)) doc.line(text);
   }
+  if (r.customer && r.customer.length > 0 && !r.delivery) {
+    doc.line(rule(w));
+    doc.bold(true).line('Customer').bold(false);
+    for (const part of r.customer) for (const text of wrap(part, w)) doc.line(text);
+  }
   doc.line(rule(w));
   for (const l of r.lines) {
     const price = amount(l.amount);
@@ -242,9 +264,10 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
     for (const mod of l.modifiers) doc.line(twoCols(`     ${mod.name}`, amount(mod.amount), w));
   }
   doc.line(rule(w));
-  doc.line(twoCols('Subtotal', amount(r.subtotal), w));
+  // No discount, no rounding: just the total, with no empty discount lines.
+  if (r.discounts.length > 0) doc.line(twoCols('Subtotal', amount(r.subtotal), w));
   for (const d of r.discounts) doc.line(twoCols(d.label, amount(`-${d.amount}`), w));
-  doc.line(twoCols('Rounding', amount(r.rounding), w));
+  if (Number(r.rounding) !== 0) doc.line(twoCols('Rounding', amount(r.rounding), w));
   doc
     .bold(true)
     .line(twoCols('TOTAL', `Rs ${amount(r.total)}`, w))
@@ -269,6 +292,9 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
     for (const text of wrap(r.footer, w)) doc.line(text);
     doc.align('left');
   }
+  doc.align('center');
+  for (const text of wrap(POWERED_BY, w)) doc.line(text);
+  doc.align('left');
   return doc.cut(o.canCut);
 }
 

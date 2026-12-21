@@ -1,16 +1,18 @@
 /**
  * Floor (UI_UX.md §6, API.md §5.3): every table with its state, waiter and session, and
- * what this user may do there: open a table, move a session, reset guest phones, close
- * an empty session, assign a waiter. Owners also manage tables and print QR codes.
+ * what this user may do there: take an order (the table opens by itself), open or edit a
+ * table, move a session, reset guest phones, close a table nobody ordered at, assign a waiter. Owners also manage tables and print QR codes.
  */
 import { useState, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import { permissionSet } from '../../auth/session.ts';
 import { Field, SelectField } from '../../components/Field.tsx';
+import { SessionLocation, useLocations } from '../../components/Locations.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { useSignedIn } from '../Shell.tsx';
 import {
   floorMessage,
+  KITCHEN_LABEL,
   sinceText,
   STATE_LABEL,
   useFloor,
@@ -82,8 +84,13 @@ export function FloorScreen() {
 function FloorTab({ can }: { can: FloorAbilities }) {
   const floor = useFloor();
   const waiters = useWaiters(can.assign);
+  const locations = useLocations();
+  const [place, setPlace] = useState<string | null>(null);
   const now = floor.dataUpdatedAt; // "seated for" as of the latest refresh
   const tables = floor.data?.tables ?? [];
+  // A place removed from Settings meanwhile no longer filters.
+  const chosen = place !== null && locations.includes(place) ? place : null;
+  const shown = chosen ? tables.filter((t) => (t.session?.location ?? t.area) === chosen) : tables;
   return (
     <>
       {floor.isError ? (
@@ -95,8 +102,26 @@ function FloorTab({ can }: { can: FloorAbilities }) {
       {floor.data && tables.length === 0 ? (
         <p className="muted">No tables yet. The owner adds them under Tables &amp; QR codes.</p>
       ) : null}
+      {locations.length > 0 && tables.length > 0 ? (
+        <div className="place-filter" role="group" aria-label="Show tables by location">
+          {[null, ...locations].map((name) => (
+            <button
+              key={name ?? ''}
+              type="button"
+              className="place-btn"
+              aria-pressed={chosen === name}
+              onClick={() => {
+                setPlace(name);
+              }}
+            >
+              {name ?? 'All'}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {chosen && shown.length === 0 ? <p className="muted">No table is set to {chosen}.</p> : null}
       <div className="grid-tiles floor-grid">
-        {tables.map((t) => (
+        {shown.map((t) => (
           <TableCard
             key={t.id}
             table={t}
@@ -111,7 +136,7 @@ function FloorTab({ can }: { can: FloorAbilities }) {
   );
 }
 
-type Panel = 'none' | 'open' | 'move' | 'close' | 'assign';
+type Panel = 'none' | 'open' | 'edit' | 'move' | 'close' | 'assign';
 
 function TableCard({
   table,
@@ -158,10 +183,16 @@ function TableCard({
         body: { toTableId: target, ...(reason.trim() ? { reason: reason.trim() } : {}) },
         idempotent: true,
       });
-    } else if (panel === 'close' && session && reason.trim().length >= 3) {
+    } else if (panel === 'edit' && session && Number(guests) >= 1 && Number(guests) <= 50) {
+      write.mutate({
+        path: `/sessions/${session.id}/guests`,
+        method: 'PUT',
+        body: { guestCount: Number(guests) },
+      });
+    } else if (panel === 'close' && session) {
       write.mutate({
         path: `/sessions/${session.id}/cancel`,
-        body: { reason: reason.trim() },
+        body: { reason: reason.trim().length >= 3 ? reason.trim() : 'Closed without an order' },
         idempotent: true,
       });
     } else if (panel === 'assign') {
@@ -178,11 +209,18 @@ function TableCard({
       <div className="section-head">
         <h2 id={headingId}>{table.name}</h2>
         <span className={state.chip}>{state.text}</span>
+        {session?.kitchen ? (
+          <span className={KITCHEN_LABEL[session.kitchen].chip}>
+            {KITCHEN_LABEL[session.kitchen].text}
+          </span>
+        ) : null}
         {session?.stale ? <span className="chip chip-warning">Open a long time</span> : null}
       </div>
       <dl className="kv">
+        <dt>Location</dt>
+        <dd>{session?.location ?? table.area ?? 'Not set'}</dd>
         <dt>Waiter</dt>
-        <dd>{table.waiter ? table.waiter.name : 'Unassigned (cashier)'}</dd>
+        <dd>{table.waiter ? table.waiter.name : 'Not assigned'}</dd>
         {session ? (
           <>
             <dt>Session</dt>
@@ -204,15 +242,33 @@ function TableCard({
           </Link>
         ) : null}
         {table.state === 'available' && can.open ? (
+          <Link className="btn btn-primary" to={`/tables/${table.id}/order`}>
+            Take order <span className="visually-hidden">at {table.name}</span>
+          </Link>
+        ) : null}
+        {table.state === 'available' && can.open ? (
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-ghost"
             disabled={!writes}
             onClick={() => {
               toggle('open');
             }}
           >
             Open table <span className="visually-hidden">{table.name}</span>
+          </button>
+        ) : null}
+        {session && can.open ? (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={!writes}
+            onClick={() => {
+              setGuests(session.guestCount ? String(session.guestCount) : '');
+              toggle('edit');
+            }}
+          >
+            Edit <span className="visually-hidden">{table.name}</span>
           </button>
         ) : null}
         {session && can.transfer ? (
@@ -248,7 +304,7 @@ function TableCard({
               toggle('close');
             }}
           >
-            Close empty session <span className="visually-hidden">at {table.name}</span>
+            Close table <span className="visually-hidden">{table.name}</span>
           </button>
         ) : null}
         {can.assign ? (
@@ -264,11 +320,32 @@ function TableCard({
           </button>
         ) : null}
       </div>
-      {panel !== 'none' ? (
+      {panel === 'edit' && session ? (
+        <SessionLocation sessionId={session.id} location={session.location ?? table.area} />
+      ) : null}
+      {panel === 'close' && (session?.billableItems ?? 0) > 0 ? (
+        <div className="stack" role="status">
+          <p>
+            This table has {session?.billableItems} item(s) on its bill. It closes by itself when
+            the bill is paid. If the guests left, open Orders and cancel the items first.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setPanel('none');
+              }}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      ) : panel !== 'none' ? (
         <form className="stack" onSubmit={submit} noValidate>
-          {panel === 'open' ? (
+          {panel === 'open' || panel === 'edit' ? (
             <Field
-              label="Guests (optional)"
+              label={panel === 'open' ? 'Guests (optional)' : 'Guests'}
               inputMode="numeric"
               value={guests}
               onChange={(e) => {
@@ -299,7 +376,7 @@ function TableCard({
           ) : null}
           {panel === 'close' ? (
             <Field
-              label="Why close it?"
+              label="Reason (optional)"
               placeholder="e.g. Guests left without ordering"
               maxLength={200}
               value={reason}
@@ -313,7 +390,7 @@ function TableCard({
               label={`Waiter for ${table.name}`}
               value={waiter}
               options={[
-                { value: '', label: 'Unassigned (cashier)' },
+                { value: '', label: 'Not assigned (the cashier serves it)' },
                 ...waiters.map((w) => ({ value: w.id, label: w.name })),
               ]}
               onChange={setWaiter}
@@ -327,14 +404,15 @@ function TableCard({
                 !writes ||
                 write.isPending ||
                 (panel === 'move' && !target) ||
-                (panel === 'close' && reason.trim().length < 3)
+                (panel === 'edit' && !(Number(guests) >= 1 && Number(guests) <= 50))
               }
             >
               {
                 {
                   open: 'Open table',
                   move: 'Move session',
-                  close: 'Close session',
+                  edit: 'Save guests',
+                  close: 'Close table',
                   assign: 'Save waiter',
                   none: '',
                 }[panel]

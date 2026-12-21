@@ -154,7 +154,7 @@ function billable(session: SessionRow): void {
   }
 }
 
-/** RBAC.md §1.3 own_tables: a waiter acts only at tables assigned to them now. */
+/** RBAC.md §1.3 own_tables: a waiter acts at tables assigned to them now, or to nobody. */
 export async function requireOwnTable(
   tx: Queryable,
   auth: StaffAuth,
@@ -166,12 +166,12 @@ export async function requireOwnTable(
   if (grant.scopes === 'all') return;
   if (session.table_id !== null && grant.scopes.some((s) => s['tables'] === 'own')) {
     const { rows } = await tx.query(
-      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id = $2 AND ended_at IS NULL',
+      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id <> $2 AND ended_at IS NULL',
       [session.table_id, auth.user.id],
     );
-    if (rows.length > 0) return;
+    if (rows.length === 0) return;
   }
-  throw new AppError('FORBIDDEN', 'This table is not assigned to you');
+  throw new AppError('FORBIDDEN', 'This table is assigned to another waiter');
 }
 
 /** Voiding made items needs orders.void_prepared, or a manager's approval on this device. */

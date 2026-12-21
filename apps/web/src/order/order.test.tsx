@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  addToCart,
   cartTotal,
   choiceProblems,
   roundBody,
@@ -9,7 +10,7 @@ import {
   type CartLine,
   type MenuCategory,
 } from './cart.ts';
-import { Composer } from './Composer.tsx';
+import { Composer, quickLine, searchItems } from './Composer.tsx';
 
 const milk = {
   id: 'g1',
@@ -87,7 +88,62 @@ const cake = {
 };
 const categories: MenuCategory[] = [{ id: 'c1', name: 'Coffee', items: [latte, cake] }];
 
+describe('menu search and one-tap add (Dec 2026)', () => {
+  const fries = {
+    ...cake,
+    id: 'i3',
+    name: 'Plain Fries',
+    code: '212',
+    variants: [
+      {
+        ...cake.variants[0],
+        name: 'Regular',
+        price: '300.00',
+        promotionPrice: null,
+        unavailableReason: null,
+        isDefault: true,
+        id: 'v4',
+        available: true,
+      },
+    ],
+  };
+  const menu: MenuCategory[] = [
+    { id: 'c1', name: 'Coffee', items: [latte, cake] },
+    { id: 'c2', name: 'Snacks', items: [fries] },
+  ];
+  it('finds by name in any category, and an exact code first', () => {
+    expect(searchItems(menu, 'fri').map((i) => i.name)).toEqual(['Plain Fries']);
+    expect(searchItems(menu, '212').map((i) => i.name)).toEqual(['Plain Fries']);
+    expect(searchItems(menu, 'LAT').map((i) => i.name)).toEqual(['Latte']);
+    expect(searchItems(menu, '  ')).toEqual([]);
+  });
+  it('adds in one tap only an item with one size and no required choice', () => {
+    expect(quickLine(fries)).toMatchObject({ variantId: 'v4', qty: 1, unitPrice: '300.00' });
+    expect(quickLine(latte)).toBeNull();
+  });
+});
+
 describe('cart rules', () => {
+  it('the same item again raises its quantity; other choices or a note make a new line', () => {
+    const fries = {
+      key: 'a',
+      variantId: 'v1',
+      itemName: 'Fries',
+      variantName: 'Regular',
+      optionIds: [],
+      optionNames: [],
+      notes: '',
+      qty: 1,
+      unitPrice: '250.00',
+    };
+    const once = addToCart([], fries);
+    const twice = addToCart(once, { ...fries, key: 'b' });
+    expect(twice).toHaveLength(1);
+    expect(twice[0]?.qty).toBe(2);
+    expect(addToCart(twice, { ...fries, key: 'c', optionIds: ['o1'] })).toHaveLength(2);
+    expect(addToCart(twice, { ...fries, key: 'd', notes: 'no salt' })).toHaveLength(2);
+  });
+
   it('prices a unit as promotion price plus choices, and the cart as the sum', () => {
     expect(unitPrice(regular, latte.modifierGroups, ['o1', 's2'])).toBe('570.00');
     const line = { unitPrice: '570.00', qty: 2 } as CartLine;

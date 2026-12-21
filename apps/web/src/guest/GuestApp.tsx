@@ -36,7 +36,10 @@ interface Entry {
     kind: 'table' | 'counter_takeaway';
     label: string;
     table: { code: string; name: string } | null;
+    /** Where the table stands (the shop’s own names). */
+    location?: string | null;
   };
+  locations?: string[];
   orderingOpen: boolean;
   session: { sessionNo: string } | null;
 }
@@ -45,6 +48,7 @@ interface Visit {
   session: {
     sessionNo: string;
     orderType: string;
+    location?: string | null;
     status: string;
     billRequested: boolean;
     payBy: string | null;
@@ -114,6 +118,27 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Demo only: where a demo is loaded, a table can be picked instead of scanning its code. */
+function DemoTables() {
+  const tables = useQuery({
+    queryKey: ['demo-tables'],
+    queryFn: () => guestApi<{ tables: { label: string; token: string }[] }>('/demo/tables'),
+  });
+  if (!tables.data?.tables.length) return null;
+  return (
+    <>
+      <h2>Demo: pick a table</h2>
+      <div className="row">
+        {tables.data.tables.map((t) => (
+          <a key={t.token} className="btn btn-secondary" href={`/t/${t.token}`}>
+            {t.label}
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function VisitEnded() {
   return (
     <Message title="Scan the QR code on your table">
@@ -121,6 +146,7 @@ function VisitEnded() {
         Your visit has ended, or this phone has not scanned a code yet. Scan the code on your table,
         or at the counter, to see the menu and order.
       </p>
+      <DemoTables />
     </Message>
   );
 }
@@ -239,6 +265,8 @@ function OrderPage() {
   const place = memo.get<Entry | null>(PLACE, null);
   const [cart, setCartState] = useState<CartLine[]>(() => memo.get<CartLine[]>(CART, []));
   const [name, setName] = useState(() => memo.get<string>(NAME, ''));
+  // Chosen by the scanned code; the guest may say they sit somewhere else.
+  const [moved, setMoved] = useState<string | null>(null);
   const setCart = (lines: CartLine[]) => {
     memo.set(CART, lines);
     memo.set(PENDING_KEY, null); // a different order is a different intent
@@ -279,6 +307,7 @@ function OrderPage() {
         body: {
           ...roundBody(cart),
           ...(counter && newVisit && name.trim() ? { customerName: name.trim() } : {}),
+          ...(moved ? { location: moved } : {}),
         },
         idempotencyKey: key,
       });
@@ -325,6 +354,8 @@ function OrderPage() {
   if ([menu.error, visit.error, send.error].some(ended) || !place) return <VisitEnded />;
 
   const where = place.entry.table?.name ?? place.entry.label;
+  const location = moved ?? visit.data?.session.location ?? place.entry.location ?? null;
+  const locations = [...new Set([...(location ? [location] : []), ...(place.locations ?? [])])];
   const count = cart.reduce((n, l) => n + l.qty, 0);
   return (
     <Shell title={where}>
@@ -399,6 +430,27 @@ function OrderPage() {
               />
             </label>
           ) : null}
+          {locations.length > 0 ? (
+            <label className="field">
+              <span>Where are you sitting?</span>
+              <select
+                value={location ?? ''}
+                onChange={(e) => {
+                  memo.set(PENDING_KEY, null); // a changed order is a new intent
+                  setMoved(e.target.value || null);
+                }}
+              >
+                {location ? null : (
+                  <option value="">{counter ? 'Takeaway / not seated' : 'Choose…'}</option>
+                )}
+                {locations.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <CartPanel
             title="Your order"
             cart={cart}
@@ -424,7 +476,7 @@ function OrderPage() {
         <Status
           visit={visit.data}
           counter={counter}
-          where={where}
+          where={location ? `${where} · ${location}` : where}
           onMore={() => {
             setView('menu');
           }}
@@ -572,6 +624,7 @@ export function GuestRoutes() {
         element={
           <Message title="Scan the QR code on your table">
             <p>Every table has a code. Scan it with your phone camera to see the menu and order.</p>
+            <DemoTables />
           </Message>
         }
       />

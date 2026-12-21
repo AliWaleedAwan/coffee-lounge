@@ -1,6 +1,6 @@
 # Coffee Lounge — Stock Costing Rules (Phase 1, package 1D)
 
-> Design specification for review R4. **Method approved by the owner (D-04): perpetual weighted-average cost (WAC) with FEFO physical picking.** Comparison and worked examples: `docs/phase-0/05-inventory-costing.md`. Tables: DATABASE.md §5, §8.
+> Design specification for review R4. **Method approved by the owner (D-04): perpetual weighted-average cost (WAC) with FEFO physical picking.** Tables: DATABASE.md §5, §8.
 
 ## 1. Principles
 

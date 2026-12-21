@@ -1,6 +1,7 @@
 /** The rounds of a visit with their state, for staff and for the guest's status view. */
 import type { ReactNode } from 'react';
 import { rupees } from './cart.ts';
+import { clockFormat } from '../branding/clock.ts';
 
 export interface RoundLine {
   id: string;
@@ -21,13 +22,19 @@ export interface RoundLine {
 /** Where an accepted line is (ORDER_STATE_MACHINE.md §3, derived display status). */
 export function lineStatus(
   l: Pick<RoundLine, 'qty' | 'pickedUp' | 'served' | 'cancelled' | 'open'>,
+  preparing = false,
+  ready = false,
 ): string {
   if (l.cancelled >= l.qty) return 'Cancelled';
   const cancelled = l.cancelled > 0 ? ` · ${String(l.cancelled)} cancelled` : '';
   if (l.open > 0) {
     return (
       (l.pickedUp === 0
-        ? 'Being prepared'
+        ? ready
+          ? 'Ready'
+          : preparing
+            ? 'Preparing'
+            : 'Sent to kitchen'
         : `Picked up ${String(l.pickedUp)}, ${String(l.open)} to come`) + cancelled
     );
   }
@@ -42,6 +49,10 @@ export interface Round {
   submittedAt: string;
   quotedTotal: string;
   afterBillRequest: boolean;
+  /** The kitchen has accepted it. */
+  preparing?: boolean;
+  /** The kitchen says it is ready to take out. */
+  ready?: boolean;
   reason: string | null;
   mine?: boolean;
   lines: RoundLine[];
@@ -55,7 +66,15 @@ const STATUS: Record<string, { text: string; chip: string }> = {
   expired: { text: 'Expired', chip: 'chip chip-info' },
 };
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** While an accepted order is still being made, its chip says how far the kitchen is. */
+function chipOf(r: Round): { text: string; chip: string } {
+  const making = r.status === 'accepted' && r.lines.some((l) => l.open > 0);
+  if (making && r.ready) return { text: 'Ready', chip: 'chip chip-ok' };
+  if (making && r.preparing) return { text: 'Preparing', chip: 'chip chip-info' };
+  return STATUS[r.status] ?? { text: r.status, chip: 'chip' };
+}
+
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function RoundList({
   rounds,
@@ -71,7 +90,7 @@ export function RoundList({
   return (
     <ol className="stack" role="list">
       {[...rounds].reverse().map((r) => {
-        const status = STATUS[r.status] ?? { text: r.status, chip: 'chip' };
+        const status = chipOf(r);
         return (
           <li key={r.id} className="card stack round-card">
             <div className="section-head">
@@ -108,7 +127,7 @@ export function RoundList({
                     {l.priceLocked ? <span className="visually-hidden"> (price held)</span> : null}
                   </span>
                   {r.status === 'accepted' ? (
-                    <span className="muted line-status">{lineStatus(l)}</span>
+                    <span className="muted line-status">{lineStatus(l, r.preparing, r.ready)}</span>
                   ) : null}
                   {r.status === 'accepted' && lineActions ? lineActions(l) : null}
                 </li>

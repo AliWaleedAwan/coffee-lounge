@@ -28,6 +28,8 @@ interface RoundRow {
   submitted_at: Date;
   quoted_total: string;
   after_bill_request: boolean;
+  preparing: boolean;
+  ready: boolean;
   escalated_at: Date | null;
   decided_at: Date | null;
   decision_reason: string | null;
@@ -65,7 +67,14 @@ interface ModRow {
 async function loadRounds(db: Queryable, where: string, params: unknown[]) {
   const { rows: rounds } = await db.query<RoundRow>(
     `SELECT id::text, session_id::text, round_no, round_ref, source, status, submitted_at, quoted_total::text,
-            after_bill_request, escalated_at, decided_at, decision_reason, submitted_by_guest_token_id::text
+            after_bill_request,
+            EXISTS (SELECT 1 FROM cl.kitchen_tickets k
+                     WHERE k.round_id = order_rounds.id AND k.started_at IS NOT NULL) AS preparing,
+            -- Ready once every ticket of the order still being made is ready.
+            COALESCE((SELECT bool_and(k.ready_at IS NOT NULL) FROM cl.kitchen_tickets k
+                       WHERE k.round_id = order_rounds.id AND k.status = 'open'
+                         AND k.kind IN ('new','supplement')), false) AS ready,
+            escalated_at, decided_at, decision_reason, submitted_by_guest_token_id::text
        FROM cl.order_rounds WHERE ${where} ORDER BY submitted_at, order_rounds.id`,
     params,
   );
@@ -127,6 +136,8 @@ function roundView(r: RoundRow, lines: LineRow[], mods: ModRow[]) {
     submittedAt: r.submitted_at.toISOString(),
     quotedTotal: r.quoted_total,
     afterBillRequest: r.after_bill_request,
+    preparing: r.preparing,
+    ready: r.ready,
     escalated: r.escalated_at !== null,
     decidedAt: r.decided_at?.toISOString() ?? null,
     reason: r.decision_reason,
@@ -162,9 +173,11 @@ export async function approvals(
     order_type: OrderType;
     table_id: string | null;
     table_name: string | null;
+    location: string | null;
     assigned_to: string | null;
   }>(
-    `SELECT s.id::text, s.session_no, s.order_type, s.table_id::text, t.name AS table_name, a.user_id::text AS assigned_to
+    `SELECT s.id::text, s.session_no, s.order_type, s.table_id::text, t.name AS table_name,
+            COALESCE(s.location, t.area) AS location, a.user_id::text AS assigned_to
        FROM cl.dining_sessions s
        LEFT JOIN cl.dining_tables t ON t.id = s.table_id
        LEFT JOIN cl.table_assignments a ON a.table_id = s.table_id AND a.ended_at IS NULL
@@ -221,6 +234,7 @@ export async function approvals(
         orderType: s.order_type,
         tableId: s.table_id,
         tableName: s.table_name,
+        location: s.location,
       },
       stockShort: short,
     });

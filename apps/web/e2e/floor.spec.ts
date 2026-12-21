@@ -65,7 +65,7 @@ test('owner sets up tables and QR cards; guests scan; staff open and move a tabl
   const joined = (await (await second.get(`/api/customer/v1/entry/${token}`)).json()) as {
     session: { sessionNo: string } | null;
   };
-  expect(joined.session?.sessionNo).toMatch(/^S-\d{8}-\d{4}$/);
+  expect(joined.session?.sessionNo).toMatch(/^\d{8,}$/);
   await expect(w1.getByText(/^1$/)).toBeVisible(); // one guest phone
   await expectAccessible(page, 'floor');
 

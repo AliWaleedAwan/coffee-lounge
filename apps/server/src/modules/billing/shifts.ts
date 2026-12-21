@@ -268,6 +268,37 @@ export async function openShift(
   return { shiftId };
 }
 
+/**
+ * A cash payment with no open shift: opens one for this cashier with Rs 0 in the drawer, so the
+ * cash is still counted at the close.
+ */
+export async function openShiftForCash(
+  tx: Tx,
+  ctx: CommandContext,
+  auth: StaffAuth,
+): Promise<string> {
+  const till = await counterTill(tx);
+  if (!till) throw new AppError('NOT_FOUND', 'No till is set up');
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO cl.cash_shifts (till_id, cashier_user_id, opening_float) VALUES ($1, $2, '0.00')
+     ON CONFLICT (till_id) WHERE status = 'open' DO NOTHING RETURNING id::text`,
+    [till.id, auth.user.id],
+  );
+  const shiftId = rows[0]?.id ?? (await lockOpenShift(tx));
+  if (!shiftId)
+    throw new AppError('STALE_STATE', 'The cash shift changed. Take the payment again.');
+  if (rows[0]) {
+    await writeAudit(tx, whoOf(auth, ctx), {
+      action: 'shift.open',
+      entityType: 'cash_shift',
+      entityId: shiftId,
+      after: { till: till.name, openingFloat: '0.00', opened: 'automatically, by a cash payment' },
+    });
+    await shiftChanged(tx, shiftId);
+  }
+  return shiftId;
+}
+
 /** Cash cannot leave a till that should not hold it (paid-outs, cash refunds, till expenses). */
 export async function assertCashInTill(
   tx: Tx,

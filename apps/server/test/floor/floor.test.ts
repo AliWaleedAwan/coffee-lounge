@@ -435,6 +435,10 @@ describe('waiter assignments and own-table scope (D-07)', () => {
       (await staff(owner, 'PUT', `/tables/${mine.id}/assignment`, { userId: sara })).status,
     ).toBe(204);
     expect((await floorTable(mine.id))?.waiter?.name).toBe('sara-floor');
+    const omar = await fx.addUser('omar-floor', ['waiter']);
+    expect(
+      (await staff(owner, 'PUT', `/tables/${theirs.id}/assignment`, { userId: omar })).status,
+    ).toBe(204);
 
     const s1 = await openByStaff(mine.id);
     const s2 = await openByStaff(theirs.id);
@@ -456,14 +460,34 @@ describe('waiter assignments and own-table scope (D-07)', () => {
 
     expect((await staff(owner, 'DELETE', `/tables/${mine.id}/assignment`)).status).toBe(204);
     expect((await floorTable(mine.id))?.waiter).toBeNull();
-    expect((await staff(waiter, 'POST', `/sessions/${s1.id}/reset-guests`, {})).status).toBe(403);
+    // Assigned to nobody: every waiter serves it (owner, Dec 2026).
+    expect((await staff(waiter, 'POST', `/sessions/${s1.id}/reset-guests`, {})).status).toBe(200);
+  });
+
+  it('a waiter opens, corrects and closes a table nobody is assigned to', async () => {
+    const t = await newTable();
+    await fx.addUser('hina-floor', ['waiter']);
+    const waiter = await fx.loggedIn('hina-floor');
+    const opened = await staff(waiter, 'POST', `/tables/${t.id}/sessions`, {}, randomUUID());
+    expect(opened.status).toBe(201);
+    const id = String(opened.body['id']);
+    const guests = (guestCount: number) =>
+      staff(waiter, 'PUT', `/sessions/${id}/guests`, { guestCount });
+    expect((await guests(0)).status).toBe(400);
+    expect((await guests(4)).status).toBe(200);
+    expect((await floorTable(t.id))?.session).toMatchObject({ guestCount: 4, billableItems: 0 });
+    const close = { reason: 'Closed without an order' };
+    expect(
+      (await staff(waiter, 'POST', `/sessions/${id}/cancel`, close, randomUUID())).status,
+    ).toBe(204);
+    expect((await floorTable(t.id))?.session).toBeNull();
   });
 
   it('numbers sessions S-YYYYMMDD-NNNN and needs an Idempotency-Key to open one', async () => {
     const t = await newTable();
     expect((await staff(owner, 'POST', `/tables/${t.id}/sessions`, {})).status).toBe(400);
     const s = await openByStaff(t.id);
-    expect(s.sessionNo).toMatch(/^S-\d{8}-\d{4}$/);
+    expect(s.sessionNo).toMatch(/^\d{8}$/);
     expect(
       (await staff(owner, 'POST', `/tables/${t.id}/sessions`, {}, randomUUID())).body['code'],
     ).toBe('TABLE_OCCUPIED');

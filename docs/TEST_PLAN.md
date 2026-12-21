@@ -1,6 +1,6 @@
 # Coffee Lounge — Test Plan & Traceability (Phase 1, package 1F)
 
-> Design specification for review R6 → Gate G1. Consolidates `docs/phase-0/08-quality-testing.md` and adds tests for everything designed in packages 1A–1E. Requirement → test mapping: [traceability.csv](traceability.csv) (checked automatically, §11). No feature or hardware integration is called "production-ready" until its tests pass **on the target counter iMac and real devices**.
+> Design specification for review R6 → Gate G1. Tests for everything designed in packages 1A–1E. Requirement → test mapping: [traceability.csv](traceability.csv) (checked automatically, §11). No feature or hardware integration is called "production-ready" until its tests pass **on the target counter iMac and real devices**.
 
 ## 1. Principles
 

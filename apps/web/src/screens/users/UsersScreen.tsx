@@ -3,16 +3,20 @@
  * a forgotten password or PIN, and what each person may actually do: the effective
  * permissions with where each one comes from (a role, or an override), so the owner can
  * see the result of a change before anyone is surprised by it (AT-38). Role grants follow
- * RBAC.md: ○ may be given to a role, ✕ never, 🔒 stays the owner's (enforced by the server).
+ * The owner may give any permission (0032); RBAC.md's ✕ and 🔒 show as "Sensitive".
  */
+import { GROUPS, inWords } from './permission-words.ts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, messageOf } from '../../api/client.ts';
 import { permissionSet, ROLE_LABELS } from '../../auth/session.ts';
-import { Field, SelectField } from '../../components/Field.tsx';
+import { CheckField, Field, SelectField } from '../../components/Field.tsx';
 import { Loading } from '../../components/Loading.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { useSignedIn } from '../Shell.tsx';
+import { personChanges, roleChange } from './tasks.ts';
+import { TaskSwitches } from './TaskSwitches.tsx';
+import { Waiters } from './Waiters.tsx';
 
 interface User {
   id: string;
@@ -118,6 +122,18 @@ function People({ canRoles, isOwner }: { canRoles: boolean; isOwner: boolean }) 
   const open = users.data?.items.find((u) => u.id === openId) ?? null;
   return (
     <>
+      <div role="note" className="banner banner-info">
+        The owner manages everyone. A manager manages waiters, cashiers, kitchen and stock staff.
+        {isOwner ? ' To allow that, switch on “Add staff and PINs” for the Manager role.' : ''}
+      </div>
+      {users.data ? (
+        <Waiters
+          waiters={users.data.items.filter(
+            (u) => u.status === 'active' && !u.isOwner && u.roles.includes('waiter'),
+          )}
+          taken={new Set(users.data.items.map((u) => u.username.toLowerCase()))}
+        />
+      ) : null}
       <AddUser roles={catalog.data?.roles.map((r) => r.key) ?? []} isOwner={isOwner} />
       <section className="card stack" aria-labelledby="people-head">
         <h2 id="people-head">People</h2>
@@ -321,6 +337,8 @@ function AddUser({ roles, isOwner }: { roles: string[]; isOwner: boolean }) {
   );
 }
 
+const STAFF_ROLES = ['waiter', 'cashier', 'inventory_clerk', 'kitchen'];
+
 function RolePicker({
   roles,
   value,
@@ -336,7 +354,8 @@ function RolePicker({
     <fieldset className="row">
       <legend>Roles</legend>
       {roles
-        .filter((r) => allowOwner || r !== 'owner')
+        // A manager adds staff below them only (owner's request, Dec 2026); the server says the same.
+        .filter((r) => allowOwner || STAFF_ROLES.includes(r))
         .map((r) => (
           <label key={r} className="row">
             <input
@@ -377,7 +396,6 @@ function Person({
   });
   const change = useAccess();
   const [roles, setRoles] = useState(user.roles);
-  const [roleReason, setRoleReason] = useState('');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [overrideKey, setOverrideKey] = useState('');
@@ -394,6 +412,11 @@ function Person({
       },
     });
   };
+  const fromRoles = new Set(
+    catalog.roles
+      .filter((r) => user.roles.includes(r.key))
+      .flatMap((r) => r.grants.map((g) => g.key)),
+  );
   const rolesChanged = [...roles].sort().join() !== [...user.roles].sort().join();
   return (
     <section className="card stack" aria-labelledby="person-head">
@@ -418,18 +441,14 @@ function Person({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (!rolesChanged || roles.length === 0 || roleReason.trim().length < 3 || !writes)
-              return;
+            if (!rolesChanged || roles.length === 0 || !writes) return;
             run(
               {
                 path: `/users/${user.id}/roles`,
                 method: 'PUT',
-                body: { roles, reason: roleReason.trim() },
+                body: { roles, reason: 'Changed on the Users screen' },
               },
               `Roles of ${user.displayName} saved.`,
-              () => {
-                setRoleReason('');
-              },
             );
           }}
         >
@@ -440,24 +459,10 @@ function Person({
             allowOwner={isOwner}
           />
           <div className="row">
-            <Field
-              label="Why the roles change"
-              maxLength={200}
-              value={roleReason}
-              onChange={(e) => {
-                setRoleReason(e.target.value);
-              }}
-            />
             <button
               type="submit"
               className="btn btn-secondary"
-              disabled={
-                !rolesChanged ||
-                roles.length === 0 ||
-                roleReason.trim().length < 3 ||
-                !writes ||
-                change.isPending
-              }
+              disabled={!rolesChanged || roles.length === 0 || !writes || change.isPending}
             >
               Save roles
             </button>
@@ -466,6 +471,25 @@ function Person({
       ) : (
         <p>Roles: {user.roles.map(roleName).join(', ')}</p>
       )}
+
+      <h3>What {user.displayName} may do</h3>
+      {user.isOwner ? <p className="muted">The owner may do everything.</p> : null}
+      {!user.isOwner && effective.data && overrides.data ? (
+        <TaskSwitches
+          label={`What ${user.displayName} may do`}
+          has={new Set(effective.data.permissions.map((p) => p.key))}
+          readOnly={!canRoles}
+          toChanges={(key, on) =>
+            personChanges(
+              user.id,
+              key,
+              on,
+              fromRoles.has(key),
+              overrides.data.items.find((o) => o.key === key)?.effect ?? null,
+            )
+          }
+        />
+      ) : null}
 
       <div className="row">
         <button
@@ -535,132 +559,138 @@ function Person({
         </button>
       </form>
 
-      <h3>Overrides for this person</h3>
-      {overrides.data && overrides.data.items.length === 0 ? (
-        <p className="muted">None: only the roles count.</p>
-      ) : null}
-      {overrides.data && overrides.data.items.length > 0 ? (
-        <ul aria-label="Overrides">
-          {overrides.data.items.map((o) => (
-            <li key={o.key}>
-              <strong>{o.effect === 'deny' ? 'Denied' : 'Granted'}</strong>{' '}
-              {describe.get(o.key) ?? o.key} <code>{o.key}</code> · {o.reason} · by {o.grantedBy}
-              {canRoles ? (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={!writes || change.isPending}
-                    onClick={() => {
-                      run(
-                        {
-                          path: `/users/${user.id}/permission-overrides/${o.key}?reason=${encodeURIComponent('Removed on the users screen')}`,
-                          method: 'DELETE',
-                        },
-                        `Override of ${o.key} removed.`,
-                      );
-                    }}
-                  >
-                    Remove<span className="visually-hidden"> override of {o.key}</span>
-                  </button>
-                </>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {canRoles ? (
-        <form
-          className="row"
-          aria-label="Add an override"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!overrideKey || overrideReason.trim().length < 3 || !writes) return;
-            run(
-              {
-                path: `/users/${user.id}/permission-overrides/${overrideKey}`,
-                method: 'PUT',
-                body: { effect, reason: overrideReason.trim() },
-              },
-              `${effect === 'deny' ? 'Denied' : 'Granted'} ${overrideKey} for ${user.displayName}.`,
-              () => {
-                setOverrideKey('');
-                setOverrideReason('');
-              },
-            );
-          }}
-        >
-          <SelectField
-            label="Permission"
-            value={overrideKey}
-            options={[
-              { value: '', label: 'Choose…' },
-              ...catalog.permissions
-                .filter((p) => !p.isProtected)
-                .map((p) => ({ value: p.key, label: `${p.description} (${p.key})` })),
-            ]}
-            onChange={setOverrideKey}
-          />
-          <SelectField
-            label="Effect"
-            value={effect}
-            options={[
-              { value: 'grant', label: 'Grant' },
-              { value: 'deny', label: 'Deny (wins over roles)' },
-            ]}
-            onChange={(v) => {
-              setEffect(v as 'grant' | 'deny');
-            }}
-          />
-          <Field
-            label="Why"
-            maxLength={200}
-            value={overrideReason}
-            onChange={(e) => {
-              setOverrideReason(e.target.value);
-            }}
-          />
-          <button
-            type="submit"
-            className="btn btn-secondary"
-            disabled={
-              !overrideKey || overrideReason.trim().length < 3 || !writes || change.isPending
-            }
-          >
-            Add override
-          </button>
-        </form>
-      ) : null}
+      <details className="perm-group">
+        <summary>More detail</summary>
+        <div className="stack perm-detail">
+          <h3>Overrides for this person</h3>
+          {overrides.data && overrides.data.items.length === 0 ? (
+            <p className="muted">None: only the roles count.</p>
+          ) : null}
+          {overrides.data && overrides.data.items.length > 0 ? (
+            <ul aria-label="Overrides">
+              {overrides.data.items.map((o) => (
+                <li key={o.key}>
+                  <strong>{o.effect === 'deny' ? 'Denied' : 'Granted'}</strong>{' '}
+                  {describe.get(o.key) ?? o.key} <code>{o.key}</code> · {o.reason} · by{' '}
+                  {o.grantedBy}
+                  {canRoles ? (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={!writes || change.isPending}
+                        onClick={() => {
+                          run(
+                            {
+                              path: `/users/${user.id}/permission-overrides/${o.key}?reason=${encodeURIComponent('Removed on the users screen')}`,
+                              method: 'DELETE',
+                            },
+                            `Override of ${o.key} removed.`,
+                          );
+                        }}
+                      >
+                        Remove<span className="visually-hidden"> override of {o.key}</span>
+                      </button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {canRoles ? (
+            <form
+              className="row"
+              aria-label="Add an override"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!overrideKey || overrideReason.trim().length < 3 || !writes) return;
+                run(
+                  {
+                    path: `/users/${user.id}/permission-overrides/${overrideKey}`,
+                    method: 'PUT',
+                    body: { effect, reason: overrideReason.trim() },
+                  },
+                  `${effect === 'deny' ? 'Denied' : 'Granted'} ${overrideKey} for ${user.displayName}.`,
+                  () => {
+                    setOverrideKey('');
+                    setOverrideReason('');
+                  },
+                );
+              }}
+            >
+              <SelectField
+                label="Permission"
+                value={overrideKey}
+                options={[
+                  { value: '', label: 'Choose…' },
+                  ...catalog.permissions
+                    .filter((p) => !p.isProtected)
+                    .map((p) => ({ value: p.key, label: `${p.description} (${p.key})` })),
+                ]}
+                onChange={setOverrideKey}
+              />
+              <SelectField
+                label="Effect"
+                value={effect}
+                options={[
+                  { value: 'grant', label: 'Grant' },
+                  { value: 'deny', label: 'Deny (wins over roles)' },
+                ]}
+                onChange={(v) => {
+                  setEffect(v as 'grant' | 'deny');
+                }}
+              />
+              <Field
+                label="Why"
+                maxLength={200}
+                value={overrideReason}
+                onChange={(e) => {
+                  setOverrideReason(e.target.value);
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={
+                  !overrideKey || overrideReason.trim().length < 3 || !writes || change.isPending
+                }
+              >
+                Add override
+              </button>
+            </form>
+          ) : null}
 
-      <h3>What {user.displayName} may do</h3>
-      {effective.isPending ? <Loading label="Working out permissions" /> : null}
-      {effective.data ? (
-        <table className="data" aria-label="Effective permissions">
-          <thead>
-            <tr>
-              <th scope="col">Permission</th>
-              <th scope="col">Key</th>
-              <th scope="col">From</th>
-            </tr>
-          </thead>
-          <tbody>
-            {effective.data.permissions.map((p) => (
-              <tr key={p.key}>
-                <td>{describe.get(p.key) ?? p.key}</td>
-                <td>
-                  <code>{p.key}</code>
-                </td>
-                <td>
-                  {p.sources.map(sourceName).join(', ')}
-                  {p.scopes === 'all' ? '' : ' (limited)'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
+          <h3>Every single permission</h3>
+          {effective.isPending ? <Loading label="Working out permissions" /> : null}
+          {effective.data ? (
+            <table className="data" aria-label="Effective permissions">
+              <thead>
+                <tr>
+                  <th scope="col">Permission</th>
+                  <th scope="col">Key</th>
+                  <th scope="col">From</th>
+                </tr>
+              </thead>
+              <tbody>
+                {effective.data.permissions.map((p) => (
+                  <tr key={p.key}>
+                    <td>{describe.get(p.key) ?? p.key}</td>
+                    <td>
+                      <code>{p.key}</code>
+                    </td>
+                    <td>
+                      {p.sources.map(sourceName).join(', ')}
+                      {p.scopes === 'all' ? '' : ' (limited)'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+      </details>
     </section>
   );
 }
@@ -672,17 +702,26 @@ function Roles() {
     queryFn: ({ signal }) => api<Catalog>('/access/catalog', { signal }),
   });
   const [role, setRole] = useState('manager');
-  const [reason, setReason] = useState('');
+  const [showKeys, setShowKeys] = useState(false);
   const change = useAccess();
   const r = catalog.data?.roles.find((x) => x.key === role);
   const granted = new Set(r?.grants.map((g) => g.key));
-  const reasonOk = reason.trim().length >= 3;
+  const why = 'Changed by the owner';
+  const permissions = catalog.data?.permissions ?? [];
+  const known = new Set(GROUPS.flatMap((g) => g.modules));
+  const groups = [
+    ...GROUPS,
+    {
+      title: 'Other',
+      modules: [...new Set(permissions.map((p) => p.module))].filter((m) => !known.has(m)),
+    },
+  ];
   return (
     <section className="card stack" aria-labelledby="roles-head">
       <h2 id="roles-head">What each role may do</h2>
       <p className="muted">
-        A change applies to everyone with the role. ○ may be given to this role; ✕ never; 🔒 stays
-        the owner’s. Give one person something extra with an override on the People tab instead.
+        Tap to allow or stop. It counts for everyone with this role; for one person only, open them
+        under People.
       </p>
       <div className="row">
         <SelectField
@@ -693,15 +732,6 @@ function Roles() {
             .map((x) => ({ value: x.key, label: x.name }))}
           onChange={setRole}
         />
-        <Field
-          label="Why the role changes"
-          maxLength={200}
-          hint="Needed before ticking or unticking"
-          value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-          }}
-        />
       </div>
       {change.isError ? (
         <div role="alert" className="banner banner-danger">
@@ -710,53 +740,56 @@ function Roles() {
       ) : null}
       {catalog.isPending ? <Loading label="Loading roles" /> : null}
       {r && catalog.data ? (
-        <table className="data" aria-label={`Permissions of ${r.name}`}>
-          <thead>
-            <tr>
-              <th scope="col">Permission</th>
-              <th scope="col">Key</th>
-              <th scope="col">Given</th>
-            </tr>
-          </thead>
-          <tbody>
-            {catalog.data.permissions.map((p) => {
-              const has = granted.has(p.key);
-              const forbidden = p.isProtected || r.policies[p.key] === 'forbidden';
-              return (
-                <tr key={p.key}>
-                  <td>{p.description}</td>
-                  <td>
-                    <code>{p.key}</code>
-                  </td>
-                  <td>
-                    {forbidden && !has ? (
-                      <span>{p.isProtected ? '🔒 owner only' : '✕ never'}</span>
-                    ) : (
-                      <label>
+        <>
+          <TaskSwitches
+            key={role}
+            label={`What ${r.name} may do`}
+            has={granted}
+            toChanges={(key, on) => [roleChange(role, key, on)]}
+          />
+          <details className="perm-group">
+            <summary>More detail</summary>
+            <div className="stack perm-detail" role="group" aria-label={`Permissions of ${r.name}`}>
+              <CheckField label="Show technical names" checked={showKeys} onChange={setShowKeys} />
+              {groups.map((g) => {
+                const inGroup = permissions.filter((p) => g.modules.includes(p.module));
+                if (inGroup.length === 0) return null;
+                const on = inGroup.filter((p) => granted.has(p.key)).length;
+                return (
+                  <details key={g.title} className="perm-group">
+                    <summary>
+                      <span>{g.title}</span>
+                      <span className="muted">
+                        {on} of {inGroup.length} allowed
+                      </span>
+                    </summary>
+                    {inGroup.map((p) => (
+                      <label key={p.key} className="perm-row">
                         <input
                           type="checkbox"
-                          checked={has}
-                          disabled={!writes || !reasonOk || change.isPending}
+                          checked={granted.has(p.key)}
+                          disabled={!writes || change.isPending}
                           onChange={(e) => {
                             change.mutate({
-                              path: `/roles/${role}/permissions/${p.key}${e.target.checked ? '' : `?reason=${encodeURIComponent(reason.trim())}`}`,
+                              path: `/roles/${role}/permissions/${p.key}${e.target.checked ? '' : `?reason=${encodeURIComponent(why)}`}`,
                               method: e.target.checked ? 'PUT' : 'DELETE',
-                              ...(e.target.checked ? { body: { reason: reason.trim() } } : {}),
+                              ...(e.target.checked ? { body: { reason: why } } : {}),
                             });
                           }}
                         />
-                        <span className="visually-hidden">
-                          {has ? 'Given' : 'Not given'}: {p.key}
-                        </span>
-                        {has ? '' : r.policies[p.key] === 'grantable' ? ' ○' : ''}
+                        <span>{inWords(p.key, p.description)}</span>
+                        {p.isProtected || r.policies[p.key] === 'forbidden' ? (
+                          <span className="chip chip-warning">Sensitive</span>
+                        ) : null}
+                        {showKeys ? <code>{p.key}</code> : null}
                       </label>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    ))}
+                  </details>
+                );
+              })}
+            </div>
+          </details>
+        </>
       ) : null}
     </section>
   );

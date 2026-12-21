@@ -5,13 +5,15 @@
  * `F4` cash, `F5` card, `Esc` closes a sheet or goes back to the list.
  */
 import { Decimal, money } from '@cl/shared';
+import { OrderPad } from '../../order/OrderPad.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
 import { Field } from '../../components/Field.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { rupees } from '../../order/cart.ts';
+import { OpenDrawer } from '../printing/OpenDrawer.tsx';
 import { useSignedIn } from '../Shell.tsx';
 import { ApprovalFields, approvalReady, noApproval } from './Approval.tsx';
 import {
@@ -28,14 +30,25 @@ import { TakeawayQueue } from './TakeawayQueue.tsx';
 import { PaymentPanel, type Method } from './PaymentPanel.tsx';
 import { approve, useCommand } from './useCommand.ts';
 import { Loading } from '../../components/Loading.tsx';
+import { withLocation } from '../../components/Locations.tsx';
 
-const where = (b: { tableName: string | null; customerName: string | null; sessionNo: string }) =>
-  b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : `Takeaway ${b.sessionNo}`);
+const where = (b: {
+  tableName: string | null;
+  customerName: string | null;
+  sessionNo: string;
+  location?: string | null;
+}) =>
+  withLocation(
+    b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : `Takeaway ${b.sessionNo}`),
+    b.location,
+  );
 
 function statusChip(b: OpenBill) {
   if (b.invoiceStatus === 'locked') return <span className="chip chip-info">Bill ready</span>;
   if (b.billRequested) return <span className="chip chip-warning">Asked for the bill</span>;
   if (b.pendingRounds > 0) return <span className="chip chip-warning">Order waiting</span>;
+  if (b.kitchen === 'ready') return <span className="chip chip-ok">Order ready</span>;
+  if (b.kitchen === 'preparing') return <span className="chip chip-info">Preparing</span>;
   return null;
 }
 
@@ -114,16 +127,23 @@ export function CounterScreen() {
     };
   }, []);
 
+  // Order and bill on one screen (owner's request, Dec 2026): items are added beside the bill
+  // until it is prepared for payment.
+  const orderHere =
+    permissions.has('orders.create') &&
+    bill.data?.invoice.status === 'open' &&
+    ['open', 'checkout_requested'].includes(bill.data.session.status);
   const activeId = items[activeIndex] ? `bill-${items[activeIndex].sessionId}` : undefined;
   return (
     <>
       <h1>Bills &amp; payments</h1>
+      <OpenDrawer />
       <div className="section-head">
         <ShiftBar shift={shift.data?.shift ?? null} loaded={shift.isSuccess} />
-        {permissions.has('orders.create') ? <NewTakeaway /> : null}
+        {permissions.has('orders.create') ? <NewTakeaway onOpen={open} /> : null}
       </div>
       <TakeawayQueue enabled={permissions.has('orders.accept') && canPay} />
-      <div className="counter">
+      <div className={orderHere ? 'counter counter-with-menu' : 'counter'}>
         <section className="stack" aria-labelledby="open-bills">
           <h2 id="open-bills">Open tables</h2>
           <Field
@@ -234,17 +254,27 @@ export function CounterScreen() {
             <Loading label="Loading the bill" />
           )}
         </section>
+        {orderHere && bill.data ? (
+          <section className="stack counter-menu" aria-label="Add items">
+            <OrderPad
+              key={bill.data.session.id}
+              sessionId={bill.data.session.id}
+              orderType={bill.data.session.orderType}
+              scanning
+              cartFirst
+            />
+          </section>
+        ) : null}
       </div>
     </>
   );
 }
 
 /** A takeaway for a guest at the counter: opens it and goes to its order screen. */
-function NewTakeaway() {
+function NewTakeaway({ onOpen }: { onOpen: (sessionId: string) => void }) {
   const writes = useWritesAllowed();
-  const navigate = useNavigate();
   const create = useCommand<{ id: string }>((s) => {
-    void navigate(`/sessions/${s.id}`);
+    onOpen(s.id);
   });
   return (
     <div className="stack">

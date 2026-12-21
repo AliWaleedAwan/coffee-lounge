@@ -11,6 +11,7 @@ import { api, messageOf } from '../../api/client.ts';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { rupees } from '../../order/cart.ts';
 import { Loading } from '../../components/Loading.tsx';
+import { clockFormat } from '../../branding/clock.ts';
 
 interface InboxItem {
   kind: string;
@@ -34,7 +35,7 @@ interface Operations {
   inbox: InboxItem[];
 }
 
-const time = new Intl.DateTimeFormat('en-GB', {
+const time = clockFormat({
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',

@@ -10,6 +10,15 @@ import { readSetting } from '../../platform/settings.ts';
 export type TableState =
   'available' | 'occupied' | 'checkout_requested' | 'checkout_locked' | 'blocked' | 'maintenance';
 
+export type KitchenState = 'sent' | 'preparing' | 'ready' | null;
+
+/** How far the kitchen is with session `s`: what is ready counts first, then what is started. */
+export const KITCHEN_STATE_SQL = `(SELECT CASE WHEN bool_or(k.ready_at IS NOT NULL) THEN 'ready'
+                          WHEN bool_or(k.started_at IS NOT NULL) THEN 'preparing'
+                          WHEN count(*) > 0 THEN 'sent' END
+              FROM cl.kitchen_tickets k JOIN cl.order_rounds kr ON kr.id = k.round_id
+             WHERE kr.session_id = s.id AND k.status = 'open' AND k.kind IN ('new','supplement'))`;
+
 export async function readFloor(db: Queryable, now: Date) {
   const hours = await readSetting(db, 'sessions.stale_alert_hours', z.number().positive());
   const { rows } = await db.query<{
@@ -31,6 +40,9 @@ export async function readFloor(db: Queryable, now: Date) {
     guest_phones: number;
     pending_rounds: number;
     uncollected: number;
+    billable: number;
+    location: string | null;
+    kitchen: KitchenState;
   }>(
     `SELECT t.id::text, t.code, t.name, t.area, t.seats, t.layout_x, t.layout_y, t.availability,
             a.user_id::text AS waiter_id, u.display_name AS waiter_name,
@@ -41,14 +53,18 @@ export async function readFloor(db: Queryable, now: Date) {
                        WHERE r.session_id = s.id AND r.status = 'pending_approval'), 0) AS pending_rounds,
             COALESCE((SELECT sum(l.qty - l.qty_picked_up - l.qty_cancelled_unprepared)::int
                         FROM cl.order_lines l JOIN cl.order_rounds r ON r.id = l.round_id
-                       WHERE l.session_id = s.id AND r.status = 'accepted'), 0) AS uncollected
+                       WHERE l.session_id = s.id AND r.status = 'accepted'), 0) AS uncollected,
+            COALESCE((SELECT sum(l.qty - l.qty_cancelled_unprepared - l.qty_cancelled_prepared)::int
+                        FROM cl.order_lines l JOIN cl.order_rounds r ON r.id = l.round_id
+                       WHERE l.session_id = s.id AND r.status = 'accepted'), 0) AS billable,
+            COALESCE(s.location, t.area) AS location, ${KITCHEN_STATE_SQL} AS kitchen
        FROM cl.dining_tables t
        LEFT JOIN cl.table_assignments a ON a.table_id = t.id AND a.ended_at IS NULL
        LEFT JOIN cl.users u ON u.id = a.user_id
        LEFT JOIN cl.dining_sessions s ON s.table_id = t.id
              AND s.status IN ('open','checkout_requested','checkout_locked')
       WHERE t.archived_at IS NULL
-      ORDER BY t.sort, t.code`,
+      ORDER BY t.sort, nullif(substring(t.code from '[0-9]+'), '')::numeric NULLS LAST, t.code`,
   );
   const staleBefore = now.getTime() - hours * 3600_000;
   return {
@@ -83,6 +99,10 @@ export async function readFloor(db: Queryable, now: Date) {
                 guestPhones: r.guest_phones,
                 pendingRounds: r.pending_rounds,
                 notPickedUp: r.uncollected,
+                // Items on the bill: above 0 the table closes by payment, not by hand.
+                billableItems: r.billable,
+                location: r.location,
+                kitchen: r.kitchen,
                 stale: r.opened_at.getTime() < staleBefore,
               }
             : null,

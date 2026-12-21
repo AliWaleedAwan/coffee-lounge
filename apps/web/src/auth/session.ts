@@ -59,10 +59,29 @@ export function roleLabel(me: Me): string {
   return me.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ') || 'No role';
 }
 
+const KIND_KEY = 'cl.deviceKind';
+
+/** Remembered at registration and login, so a waiter phone opens on the names at once. */
+export function rememberDevice(kind: DeviceInfo['kind']): void {
+  try {
+    safeStorage()?.setItem(KIND_KEY, kind);
+  } catch {
+    // then it opens on the login page, which links to the names
+  }
+}
+
+/** Where to choose a person: waiter phones and devices with recent users skip the login page. */
+export function signInPath(): '/pin' | '/login' {
+  return safeStorage()?.getItem(KIND_KEY) === 'waiter' || recentUsers().length > 0
+    ? '/pin'
+    : '/login';
+}
+
 /** After login or PIN switch: the new user replaces everything cached for the old one. */
 export function startSession(client: QueryClient, me: Me): void {
   client.clear();
   client.setQueryData(ME_KEY, me);
+  rememberDevice(me.device.kind);
   // Owners always log in with a password (D-24), so they are not offered for PIN switching.
   if (!me.roles.includes('owner')) rememberUser({ username: me.user.username, name: me.user.name });
 }
