@@ -1242,7 +1242,7 @@ GRANT DELETE ON cl.purchase_receipt_lines, cl.recipe_components, cl.stock_count_
 **Global lock order** (every multi-row transaction locks in this order to prevent deadlocks):
 `dining_tables → table_assignments → dining_sessions → delivery_orders → order_rounds → order_lines → inventory_balances (ascending item_id) → inventory_lots (ascending id) → stock_reservations → invoices → expenses → cash_shifts → document_counters`.
 
-Transaction contents for submit, accept (with the D-07 scope check), Picked up, cancel, lock bill, take payment, Accept & pay, dispatch, rider return, post receipt and post count are specified step by step in [ORDER_STATE_MACHINE.md](ORDER_STATE_MACHINE.md) §8 and `docs/phase-0/03-data-model.md` §3.5.
+Transaction contents for submit, accept (with the D-07 scope check), Picked up, cancel, lock bill, take payment, Accept & pay, dispatch, rider return, post receipt and post count are specified step by step in [ORDER_STATE_MACHINE.md](ORDER_STATE_MACHINE.md) §8.
 
 ## 15. Implementation notes (changes made while building)
 

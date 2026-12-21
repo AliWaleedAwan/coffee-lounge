@@ -151,6 +151,36 @@ const floor = {
   ],
 };
 
+const menu = {
+  categories: [
+    {
+      id: '1',
+      name: 'Tea',
+      items: [
+        {
+          id: '1',
+          name: 'Tea',
+          description: null,
+          imageUrl: null,
+          dietaryTags: [],
+          code: null,
+          modifierGroups: [],
+          variants: [
+            {
+              id: '1',
+              name: 'Regular',
+              price: '100.00',
+              promotionPrice: null,
+              isDefault: true,
+              available: true,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 interface Call {
   method: string;
   url: string;
@@ -177,6 +207,9 @@ function serve(me: object, writes: (call: Call) => Response = () => json(204, nu
       if (url.endsWith('/events')) return new Promise<Response>(() => undefined);
       if (method !== 'GET') return Promise.resolve(writes(call));
       if (url.endsWith('/floor')) return Promise.resolve(json(200, floor));
+      if (url.endsWith('/locations'))
+        return Promise.resolve(json(200, { items: ['Family Hall', 'Front Lawn'] }));
+      if (url.includes('/menu?')) return Promise.resolve(json(200, menu));
       if (url.endsWith('/assignable-staff'))
         return Promise.resolve(json(200, { items: [{ id: '7', name: 'Sara' }] }));
       return Promise.resolve(json(404, { code: 'NOT_FOUND', detail: 'x' }));
@@ -235,6 +268,48 @@ describe('floor screen', () => {
       });
     });
     expect(calls.find((c) => c.method === 'POST')?.key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('takes an order at a free table: the table opens only when the order is sent', async () => {
+    const calls = serve(meWith('waiter', ['tables.read', 'orders.create', 'menu.read']), (call) =>
+      call.url.endsWith('/tables/1/sessions') ? json(201, { id: '41' }) : json(201, { id: '9' }),
+    );
+    renderFloor();
+    fireEvent.click(await screen.findByRole('link', { name: 'Take order at Table 1' }));
+    fireEvent.change(await screen.findByLabelText('Location'), { target: { value: 'Front Lawn' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add one Tea' }));
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /Send to kitchen/ }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.method !== 'GET').map((c) => c.url)).toEqual([
+        '/api/staff/v1/tables/1/sessions',
+        '/api/staff/v1/sessions/41/location',
+        '/api/staff/v1/sessions/41/rounds',
+      ]);
+    });
+  });
+
+  it('closes a table without asking for a reason', async () => {
+    const calls = serve(meWith('waiter', ['tables.read', 'orders.create', 'orders.void']));
+    renderFloor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Close table Table 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close table' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+        url: '/api/staff/v1/sessions/40/cancel',
+        body: { reason: 'Closed without an order' },
+      });
+    });
+  });
+
+  it('shows the tables of one location', async () => {
+    serve(meWith('waiter', ['tables.read']));
+    renderFloor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Front Lawn' }));
+    expect(screen.getByText('No table is set to Front Lawn.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Table 1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('region', { name: 'Table 1' })).toBeTruthy();
   });
 
   it('moves a session only to a free table and explains an occupied one', async () => {

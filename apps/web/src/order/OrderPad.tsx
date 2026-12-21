@@ -16,11 +16,16 @@ import { Composer } from './Composer.tsx';
 
 export function OrderPad({
   sessionId,
+  openSession,
+  onSent,
   orderType,
   scanning,
   cartFirst = false,
 }: {
-  sessionId: string;
+  /** null: nothing is open yet; `openSession` opens it when the first order is sent. */
+  sessionId: string | null;
+  openSession?: () => Promise<string>;
+  onSent?: (sessionId: string) => void;
   orderType: string;
   /** The counter PC's barcode scanner adds products (ScanToSell). */
   scanning: boolean;
@@ -39,18 +44,23 @@ export function OrderPad({
   const [flagged, setFlagged] = useState<number[]>([]);
   const key = useRef<string | null>(null);
   const send = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       key.current ??= crypto.randomUUID();
-      return api<{ roundRef: string }>(`/sessions/${sessionId}/rounds`, {
+      const idempotencyKey = key.current;
+      const id = sessionId ?? (await openSession?.());
+      if (!id) throw new Error('No table is open for this order');
+      await api<{ roundRef: string }>(`/sessions/${id}/rounds`, {
         method: 'POST',
         body: roundBody(cart),
-        idempotencyKey: key.current,
+        idempotencyKey,
       });
+      return id;
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       key.current = null;
       setCart([]);
       setFlagged([]);
+      onSent?.(id);
     },
     onError: (error) => {
       // A definitive answer ends the intent; a lost connection keeps the key for the retry.
@@ -60,9 +70,12 @@ export function OrderPad({
         setFlagged(shortages.flatMap((s) => s.lineNos ?? []));
       }
     },
-    onSettled: async () => {
-      await client.invalidateQueries({ queryKey: ['session', sessionId] });
-      await client.invalidateQueries({ queryKey: ['bill', sessionId] });
+    onSettled: async (id) => {
+      const sent = id ?? sessionId;
+      if (sent) {
+        await client.invalidateQueries({ queryKey: ['session', sent] });
+        await client.invalidateQueries({ queryKey: ['bill', sent] });
+      }
       await client.invalidateQueries({ queryKey: ['bills'] });
     },
   });

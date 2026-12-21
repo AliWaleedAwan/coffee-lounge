@@ -435,7 +435,7 @@ function isEscalated(round: RoundRow, now: Date, escalationMinutes: number): boo
 
 /**
  * D-07 acceptance scope, evaluated under the locks: owner/manager any round; waiter only
- * at a table assigned to them now; cashier takeaway and delivery, unassigned tables, and
+ * at a table assigned to them now or to nobody (owner, Dec 2026); cashier takeaway and delivery, unassigned tables, and
  * any escalated round (D-36).
  */
 export function mayDecide(
@@ -447,7 +447,10 @@ export function mayDecide(
   if (grant.scopes === 'all') return true;
   return grant.scopes.some((scope) => {
     if (scope['acceptance'] === 'assigned_tables')
-      return where.orderType === 'dine_in' && where.assignedTo === auth.user.id;
+      return (
+        where.orderType === 'dine_in' &&
+        (where.assignedTo === null || where.assignedTo === auth.user.id)
+      );
     if (scope['acceptance'] === 'cashier') {
       return where.orderType !== 'dine_in' || where.assignedTo === null || where.escalated;
     }

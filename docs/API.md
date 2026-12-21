@@ -140,6 +140,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `GET /pickup` | `kitchen.pickup` | — | Open kitchen tickets with units still to pick up, oldest first; `uncollected` after `orders.uncollected_alert_minutes` |
 | `POST /tickets/{ticketId}/start`, `POST /tickets/{ticketId}/ready` | `kitchen.pickup` | — | The kitchen starts a ticket, or says it is ready; the waiter, the till and the guest see it at once (`ticket.started`, `ticket.ready`) |
 | `GET /locations` | `tables.read` | — | The shop's locations (`floor.locations` in Settings) |
+| `PUT /sessions/{id}/guests` | `orders.create` | — | `{guestCount}` 1 to 50: corrects how many guests sit there |
 | `PUT /sessions/{id}/location` | `orders.create` | — | `{location}`: where this visit is served; otherwise its table's `area` |
 | `GET /tickets/{ticketId}` | `kitchen.read` | — | A ticket as the kitchen sees it: where, items, size, choices, notes. **No price, payment or guest field exists in it** (AT-99) |
 | `POST /lines/{lineId}/serve` **[I]** | `orders.serve` | L2 | `{qty}` served or collected |

@@ -1,8 +1,8 @@
 # Coffee Lounge — Decision Log
 
 > Authoritative list of decisions used by the design. Updated 19 Oct 2026 (Gate G0 approved).
-> **CONFIRMED** = owner-approved. **ACCEPTED RISK** = owner chose to proceed knowing the risk. **Gate G1 approved 19 Oct 2026: every provisional default in §3 and every review point in phase-1/PLAN.md was accepted as proposed, so all of §3 is now CONFIRMED.**
-> History and reasoning: `docs/phase-0/` (especially 10-decision-register and 11-decision-record-01).
+> **CONFIRMED** = owner-approved. **ACCEPTED RISK** = owner chose to proceed knowing the risk. **Gate G1 approved 19 Oct 2026: every provisional default in §3 and every review point of the Phase 1 plan was accepted as proposed, so all of §3 is now CONFIRMED.**
+> History and reasoning: `docs/phase-0/` (10-decision-register and 11-decision-record-01).
 
 ## 1. Confirmed client decisions (SRS DEC-01 … DEC-14)
 
@@ -31,7 +31,7 @@
 | D-05 | Delivery: staff-entered (phone/WhatsApp/walk-in); all customer fields optional; no fee; own riders; prepaid / COD / card on delivery; manager resolves failures | CONFIRMED |
 | D-05b | Takeaway pay-first; counter QR for guests | CONFIRMED |
 | D-06 | Out-of-stock pending round → reject whole round | CONFIRMED |
-| D-07 | Waiters accept for assigned tables; cashiers for takeaway/delivery/unassigned; managers all; one atomic acceptance; staff rounds go straight to kitchen | CONFIRMED |
+| D-07 | Waiters accept for tables assigned to them or to nobody (the latter: owner, Dec 2026); cashiers for takeaway/delivery/unassigned; managers all; one atomic acceptance; staff rounds go straight to kitchen | CONFIRMED |
 | D-11 | One shared Wi-Fi for guests and staff | CONFIRMED |
 | D-26 | Single kitchen station | CONFIRMED |
 | D-29 | Inventory clerk enters/updates data weekly (incremental) | CONFIRMED |

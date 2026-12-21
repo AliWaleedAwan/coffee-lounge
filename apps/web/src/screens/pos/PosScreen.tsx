@@ -588,7 +588,13 @@ export function PosScreen() {
 
       <aside className="pos-side" aria-label="Categories">
         <h2>Categories</h2>
-        <div className="pos-cats">
+        {/* Every category in view at any height: more columns when there are many. */}
+        <div
+          className="pos-cats"
+          style={{
+            gridTemplateColumns: `repeat(${String(Math.ceil((categories.length + 1) / 16))}, minmax(0, 1fr))`,
+          }}
+        >
           <button
             type="button"
             className="pos-cat"
@@ -605,6 +611,7 @@ export function PosScreen() {
               key={c.id}
               type="button"
               className="pos-cat"
+              title={c.name}
               aria-pressed={!query && c.id === activeCategory?.id}
               onClick={() => {
                 setCategory(c.id);

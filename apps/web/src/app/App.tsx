@@ -21,6 +21,7 @@ import { RefundsScreen } from '../screens/counter/RefundsScreen.tsx';
 import { ShiftScreen } from '../screens/counter/ShiftScreen.tsx';
 import { DeliveryScreen } from '../screens/delivery/DeliveryScreen.tsx';
 import { FloorScreen } from '../screens/floor/FloorScreen.tsx';
+import { TakeOrderScreen } from '../screens/session/TakeOrderScreen.tsx';
 import { SessionScreen } from '../screens/session/SessionScreen.tsx';
 import { PickupScreen } from '../screens/pickup/PickupScreen.tsx';
 import { PrintJobsScreen } from '../screens/printing/PrintJobsScreen.tsx';
@@ -85,6 +86,8 @@ const CASH_SHIFT = COUNTER ? { ...COUNTER, anyOf: ['cash_shifts.operate'] } : nu
 const REFUNDS = COUNTER ? { ...COUNTER, anyOf: ['payments.refund_request'] } : null;
 /** The cashier's till (Dec 2026): anyone who takes payments, with no second login. */
 const POS = COUNTER ? { ...COUNTER, anyOf: ['payments.collect'] } : null;
+/** A free table's first order, reached from the floor. */
+const TAKE_ORDER = FLOOR ? { ...FLOOR, anyOf: ['orders.create'] } : null;
 /** Reached from the printer banner, not the menu. */
 const PRINT_JOBS = {
   id: 'print-jobs',
@@ -127,6 +130,16 @@ export function AppRoutes() {
             element={
               <AreaPage area={FLOOR}>
                 <SessionScreen />
+              </AreaPage>
+            }
+          />
+        ) : null}
+        {TAKE_ORDER ? (
+          <Route
+            path="/tables/:tableId/order"
+            element={
+              <AreaPage area={TAKE_ORDER}>
+                <TakeOrderScreen />
               </AreaPage>
             }
           />

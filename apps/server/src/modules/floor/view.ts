@@ -40,6 +40,7 @@ export async function readFloor(db: Queryable, now: Date) {
     guest_phones: number;
     pending_rounds: number;
     uncollected: number;
+    billable: number;
     location: string | null;
     kitchen: KitchenState;
   }>(
@@ -53,6 +54,9 @@ export async function readFloor(db: Queryable, now: Date) {
             COALESCE((SELECT sum(l.qty - l.qty_picked_up - l.qty_cancelled_unprepared)::int
                         FROM cl.order_lines l JOIN cl.order_rounds r ON r.id = l.round_id
                        WHERE l.session_id = s.id AND r.status = 'accepted'), 0) AS uncollected,
+            COALESCE((SELECT sum(l.qty - l.qty_cancelled_unprepared - l.qty_cancelled_prepared)::int
+                        FROM cl.order_lines l JOIN cl.order_rounds r ON r.id = l.round_id
+                       WHERE l.session_id = s.id AND r.status = 'accepted'), 0) AS billable,
             COALESCE(s.location, t.area) AS location, ${KITCHEN_STATE_SQL} AS kitchen
        FROM cl.dining_tables t
        LEFT JOIN cl.table_assignments a ON a.table_id = t.id AND a.ended_at IS NULL
@@ -95,6 +99,8 @@ export async function readFloor(db: Queryable, now: Date) {
                 guestPhones: r.guest_phones,
                 pendingRounds: r.pending_rounds,
                 notPickedUp: r.uncollected,
+                // Items on the bill: above 0 the table closes by payment, not by hand.
+                billableItems: r.billable,
                 location: r.location,
                 kitchen: r.kitchen,
                 stale: r.opened_at.getTime() < staleBefore,

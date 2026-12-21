@@ -104,6 +104,35 @@ describe('access seed matches docs/RBAC.md', () => {
   });
 });
 
+describe('0044 offers the shop’s locations everywhere', () => {
+  it('adds the missing ones to a list the owner changed, and keeps theirs first', async () => {
+    const sql = readFileSync(
+      new URL('../../migrations/0044_shop_locations_for_everyone.sql', import.meta.url),
+      'utf8',
+    );
+    await db.client.query('BEGIN');
+    try {
+      await db.client.query(
+        `UPDATE cl.system_settings SET value = '["Roof", "gazebo one"]' WHERE key = 'floor.locations'`,
+      );
+      const list = async () =>
+        (
+          await db.client.query<{ value: string[] }>(
+            `SELECT value FROM cl.system_settings WHERE key = 'floor.locations'`,
+          )
+        ).rows[0]?.value;
+      await db.client.query(sql);
+      const after = await list();
+      expect(after?.slice(0, 4)).toEqual(['Roof', 'gazebo one', 'Family Hall', 'Bachelor Room']);
+      expect(after).toHaveLength(11);
+      await db.client.query(sql);
+      expect(await list()).toEqual(after);
+    } finally {
+      await db.client.query('ROLLBACK');
+    }
+  });
+});
+
 describe('settings seed matches docs/DECISIONS.md §4', () => {
   it('has every documented setting with its initial value', async () => {
     const section = docs('DECISIONS.md').split('## 4. Operational parameters')[1] ?? '';

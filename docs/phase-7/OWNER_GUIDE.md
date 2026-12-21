@@ -60,7 +60,7 @@ What happens by itself:
 
 What you do:
 
-1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). The red banner "Backup drive missing" appears on every device if no drive is in for 5 minutes.
+1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). The red banner "Backup drive missing" appears on the shop PC, and for the owner and managers, if no drive is in for 5 minutes.
 2. **Check System health** now and then: the backup drive, the last backup, the weekly test restore, the off-site copy.
 3. **Once a year (and before go-live):** the key check, DRILL-4: open last night's backup with the key from your USB key ([CHECKLISTS.md](CHECKLISTS.md)).
 

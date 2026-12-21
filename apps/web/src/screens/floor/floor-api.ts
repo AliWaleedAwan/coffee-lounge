@@ -33,6 +33,8 @@ export interface FloorTable {
     stale: boolean;
     location?: string | null;
     kitchen?: KitchenState;
+    /** Items on the bill: with any, the table closes when the bill is paid. */
+    billableItems?: number;
   } | null;
 }
 

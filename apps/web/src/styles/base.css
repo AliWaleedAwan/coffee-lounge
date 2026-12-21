@@ -1625,7 +1625,7 @@ kbd {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 32fr) minmax(0, 54fr) minmax(140px, 14fr);
+  grid-template-columns: minmax(320px, 31fr) minmax(0, 51fr) minmax(200px, 18fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'head head head'
@@ -1693,7 +1693,7 @@ kbd {
 }
 .pos-side {
   grid-area: side;
-  overflow: auto;
+  overflow: hidden;
 }
 .pos-search {
   width: 100%;
@@ -1808,37 +1808,27 @@ kbd {
   background: var(--brand-primary);
   border-radius: 8px;
 }
-.pos-tile-add {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--brand-primary);
-  color: #fff;
-  font-weight: 700;
-}
-.pos-quick,
+/* The rows share the panel's height, so every category shows without scrolling. */
 .pos-cats {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: minmax(0, 40px);
+  gap: 3px;
 }
-.pos-quick-item,
 .pos-cat {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px var(--space-2);
-  font-size: 0.875rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.1;
   text-align: left;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface-base);
   cursor: pointer;
 }
@@ -1847,10 +1837,6 @@ kbd {
   border-color: var(--brand-primary);
   color: #fff;
   font-weight: 600;
-}
-.pos-quick-item span:last-child {
-  color: var(--brand-primary);
-  font-weight: 700;
 }
 .pos-bar {
   grid-area: bar;
@@ -1948,7 +1934,7 @@ kbd {
 }
 @media (max-width: 1100px) {
   .pos {
-    grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr) 150px;
+    grid-template-columns: minmax(280px, 1fr) minmax(0, 1fr) 200px;
   }
   .pos-figures {
     gap: var(--space-3);
@@ -2074,4 +2060,44 @@ kbd {
   gap: var(--space-3);
   min-width: min(560px, 92vw);
   box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+.place-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.place-btn {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+.place-btn[aria-pressed='true'] {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #fff;
+}
+
+/* On a phone the top bar wraps, so the page is never wider than the screen (Dec 2026). */
+@media (max-width: 767px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .shell-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .place-filter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: var(--space-2);
+  }
+  .place-btn {
+    flex: 0 0 auto;
+  }
 }

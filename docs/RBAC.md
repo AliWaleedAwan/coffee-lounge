@@ -1,14 +1,14 @@
 # Coffee Lounge — Permission Catalog & Default Roles (Phase 1, package 1A)
 
-> Design specification for review R1. Seeded into `cl.permissions` / `cl.role_permissions` by migration. Enforcement: every API route declares its permission; the service re-checks scope inside the transaction. The UI only hides what the user can't use. Phase 0 background: `docs/phase-0/07-rbac-security.md`.
+> Design specification for review R1. Seeded into `cl.permissions` / `cl.role_permissions` by migration. Enforcement: every API route declares its permission; the service re-checks scope inside the transaction. The UI only hides what the user can't use.
 
 ## 1. Rules
 
 1. **Effective permissions** = union of role grants + user override grants − user override denies. **Deny always wins.**
 2. **Protected (🔒)** permissions are owner-only and can't be granted to any other role or user.
 3. **Scopes** narrow a permission:
-   - `acceptance`: owner/manager = all rounds; waiter = assigned tables; cashier = takeaway, delivery, unassigned tables, escalated rounds (D-07, D-36).
-   - `own_tables`: waiter limited to tables currently assigned to them.
+   - `acceptance`: owner/manager = all rounds; waiter = tables assigned to them or to nobody (owner, Dec 2026); cashier = takeaway, delivery, unassigned tables, escalated rounds (D-07, D-36).
+   - `own_tables`: waiter limited to tables assigned to them now or to nobody (owner, Dec 2026); never a table assigned to a colleague.
    - `limit`: discount ceiling from `role_discount_limits` (PROVISIONAL D-14: cashier 10 %, manager 20 %).
    - `own_shift`: cashier sees/acts on their own cash shift only.
 4. **Step-up approval** (approver enters PIN on the same device; approver ≠ requester): discount above limit, refund, payment method correction, bill reopen after a payment, cash shift variance, count variance above threshold (D-18), void after pickup by a role without `orders.void_prepared`.

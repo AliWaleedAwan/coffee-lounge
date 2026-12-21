@@ -45,8 +45,9 @@ function whoOf(request: FastifyRequest): tables.Who {
 const idParam = (request: FastifyRequest) => parseInput(z.object({ id }), request.params).id;
 
 /**
- * For a permission granted only for the waiter's own tables: the table must be assigned
- * to this user now. Unscoped grants pass.
+ * For a permission granted only for the waiter's own tables: the table must be assigned to
+ * this user now, or to nobody (owner, Dec 2026: without assignments every waiter serves every
+ * table). Another waiter's table stays theirs. Unscoped grants pass.
  */
 async function requireTableScope(
   tx: Tx,
@@ -59,12 +60,12 @@ async function requireTableScope(
   if (grant.scopes === 'all') return;
   if (tableId !== null && grant.scopes.some((s) => s['tables'] === 'own')) {
     const { rows } = await tx.query(
-      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id = $2 AND ended_at IS NULL',
+      'SELECT 1 FROM cl.table_assignments WHERE table_id = $1 AND user_id <> $2 AND ended_at IS NULL',
       [tableId, auth.user.id],
     );
-    if (rows.length > 0) return;
+    if (rows.length === 0) return;
   }
-  throw new AppError('FORBIDDEN', 'This table is not assigned to you');
+  throw new AppError('FORBIDDEN', 'This table is assigned to another waiter');
 }
 
 export interface FloorRouteOptions {
@@ -239,6 +240,22 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
       });
     },
   );
+
+  // Correcting how many guests sit at an open table (Dec 2026).
+  app.put('/sessions/:id/guests', { config: { permission: 'orders.create' } }, async (request) => {
+    const sessionId = idParam(request);
+    const body = parseInput(
+      z.object({ guestCount: z.number().int().min(1).max(50) }).strict(),
+      request.body,
+    );
+    const auth = authOf(request);
+    return withTransaction(pool, async (tx) => {
+      const session = await sessions.lockActiveSession(tx, sessionId);
+      await requireTableScope(tx, auth, 'orders.create', session.table_id);
+      await sessions.setGuestCount(tx, whoOf(request), session, body.guestCount);
+      return { guestCount: body.guestCount };
+    });
+  });
 
   app.get('/sessions', { config: { permission: 'orders.read_all' } }, async (request) => {
     parseInput(z.object({ status: z.literal('active').optional() }).strict(), request.query);

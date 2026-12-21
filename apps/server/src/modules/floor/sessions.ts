@@ -383,6 +383,28 @@ export async function cancelSession(
   await sessionChanged(tx, session);
 }
 
+/** How many guests sit at the table, corrected after it was opened. The caller holds the lock. */
+export async function setGuestCount(
+  tx: Tx,
+  who: Who,
+  session: SessionRow,
+  guestCount: number,
+): Promise<void> {
+  if (session.guest_count === guestCount) return;
+  await tx.query('UPDATE cl.dining_sessions SET guest_count = $2 WHERE id = $1', [
+    session.id,
+    guestCount,
+  ]);
+  await writeAudit(tx, who, {
+    action: 'session.guests',
+    entityType: 'dining_session',
+    entityId: session.id,
+    before: { guestCount: session.guest_count },
+    after: { guestCount },
+  });
+  await sessionChanged(tx, session);
+}
+
 // ---------------------------------------------------------------- checkout (step 3.7)
 
 /** S5 / S6: the bill was prepared (locked) or reopened. The caller holds the session lock. */

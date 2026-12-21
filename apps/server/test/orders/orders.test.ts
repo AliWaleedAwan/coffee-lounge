@@ -779,18 +779,28 @@ describe('approvals queue (D-07)', () => {
       payload: { userId: wendy },
     });
     const theirs = await seatedPhone();
+    const other = await fx.addUser('xena-q', ['waiter']);
+    await owner.call({
+      method: 'PUT',
+      url: url(`/tables/${theirs.table.id}/assignment`),
+      payload: { userId: other },
+    });
+    const nobodys = await seatedPhone();
     const r1 = await guestRound(mine.phone, [line(menu.saffron)]);
     const r2 = await guestRound(theirs.phone, [line(menu.cake)]);
+    const r3 = await guestRound(nobodys.phone, [line(menu.cake)]);
     const ids = (c: Client) =>
       staff(c, 'GET', '/approvals').then((res) =>
         (res.body['items'] as { id: string; stockShort: string[] }[]).filter((x) =>
-          [r1.id, r2.id].includes(x.id),
+          [r1.id, r2.id, r3.id].includes(x.id),
         ),
       );
     const forWaiter = await ids(waiter);
-    expect(forWaiter.map((x) => x.id)).toEqual([r1.id]);
+    // Their own table and one assigned to nobody, not a colleague's.
+    expect(forWaiter.map((x) => x.id)).toEqual([r1.id, r3.id]);
     expect(forWaiter[0]?.stockShort).toEqual(['SAFFRON']);
-    expect((await ids(owner)).map((x) => x.id)).toEqual([r1.id, r2.id]);
+    expect((await ids(owner)).map((x) => x.id)).toEqual([r1.id, r2.id, r3.id]);
+    expect((await staff(waiter, 'POST', `/rounds/${r3.id}/accept`, {})).status).toBe(200);
   });
 });
 

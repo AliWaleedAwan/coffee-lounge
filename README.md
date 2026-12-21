@@ -1,40 +1,25 @@
 # Coffee Lounge
 
-Offline-first point-of-sale and management suite for a single coffee shop: guest QR ordering with staff approval, waiter tablets, kitchen pickup, one consolidated bill per visit, recipe-based stock with weighted-average costing, operational ledger, assets and owner reports. Runs entirely on the shop's local network from one Windows PC.
+Offline-first point-of-sale and management system for a coffee shop: guest QR ordering, waiter
+tablets, kitchen status, the cashier's till, bills and receipts, stock and recipes, finance and
+reports. It runs entirely on the shop's own network from one Windows PC.
 
-**Status:** Phase 2 (foundation) in progress. Design approved at Gate G1 on 19 Oct 2026. See [docs/phase-2/PLAN.md](docs/phase-2/PLAN.md).
+**New here? Read [the project guide](docs/PROJECT_GUIDE.md).** It explains every screen and folder,
+how to run the project, how to change it safely, how a change reaches the shop, and what changed
+in each version.
 
-## Documentation
+The latest code is on the branch `feat/demo-polish`. Open pull requests into that branch.
 
-| Topic                                         | Where                                                                                                                                                                                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Decisions (authoritative)                     | [docs/DECISIONS.md](docs/DECISIONS.md)                                                                                                                                                                                                                             |
-| Database design                               | [docs/DATABASE.md](docs/DATABASE.md)                                                                                                                                                                                                                               |
-| State machines and transactions               | [docs/ORDER_STATE_MACHINE.md](docs/ORDER_STATE_MACHINE.md)                                                                                                                                                                                                         |
-| API and live updates                          | [docs/API.md](docs/API.md), [docs/openapi/phase3.yaml](docs/openapi/phase3.yaml)                                                                                                                                                                                   |
-| Permissions                                   | [docs/RBAC.md](docs/RBAC.md)                                                                                                                                                                                                                                       |
-| Recipes, stock, costing, reports              | [docs/RECIPE_INVENTORY.md](docs/RECIPE_INVENTORY.md), [docs/COST_VALUATION.md](docs/COST_VALUATION.md), [docs/FINANCE_REPORTING.md](docs/FINANCE_REPORTING.md)                                                                                                     |
-| Network, printing, Windows, security, backups | [docs/LOCAL_LAN_HOSTING.md](docs/LOCAL_LAN_HOSTING.md), [docs/PRINTING_HARDWARE.md](docs/PRINTING_HARDWARE.md), [docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md) |
-| UI/UX and prototypes                          | [docs/UI_UX.md](docs/UI_UX.md)                                                                                                                                                                                                                                     |
-| Tests and traceability                        | [docs/TEST_PLAN.md](docs/TEST_PLAN.md), [docs/traceability.csv](docs/traceability.csv)                                                                                                                                                                             |
-| Source requirements                           | [docs/source/](docs/source/)                                                                                                                                                                                                                                       |
-
-## Development setup (macOS)
-
-Requirements: Apple Command Line Tools, Node.js 24 LTS, PostgreSQL 17. pnpm is used through Corepack (bundled with Node), so it needs no separate install.
+```text
+apps/web         staff and guest screens
+apps/server      API, background worker, database migrations
+apps/desktop     the counter app (Electron)
+packages/shared  money, dates and units
+deploy/windows   installer and updater
+docs/            the guide and the detailed documents
+```
 
 ```bash
 corepack pnpm install
 corepack pnpm verify
-```
-
-`verify` runs formatting, lint, type-check, module dependency rules (ARCH-01), the requirement-to-test traceability check and all tests.
-
-## Repository layout
-
-```text
-apps/            server, web, desktop (added in Phase 2 steps 2.3, 2.7, 2.8)
-packages/shared  logic shared by all apps (business dates, decimals, validation schemas)
-scripts/         project checks (traceability)
-docs/            design, decisions, test plan, prototypes
 ```
