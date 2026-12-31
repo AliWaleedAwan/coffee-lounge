@@ -188,6 +188,8 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
       'security.logout_counter_minutes': 10,
       'security.logout_manager_minutes': 5,
       'security.logout_waiter_minutes': 5,
+      'reports.purchase_folder': '',
+      'reports.sale_folder': '',
       'refunds.reasons': [
         'Wrong order',
         'Quality',

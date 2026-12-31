@@ -133,7 +133,7 @@ Paths are inside `apps/web/src/`.
 | Expenses | `/expenses` | `screens/expenses/ExpensesScreen.tsx` | Shop spending with a photo of the bill |
 | Ledger | `/ledger` | `screens/ledger/LedgerScreen.tsx` | Every movement of money |
 | Assets | `/assets` | `screens/assets/AssetsScreen.tsx` | Furniture and equipment |
-| Reports | `/reports` | `screens/reports/ReportsScreen.tsx` | Sales, profit, stock, staff; CSV, PDF, e-mail |
+| Reports | `/reports` | `screens/reports/ReportsScreen.tsx` | Sales, profit, stock, staff; Excel, PDF, CSV, e-mail; day-wise files in `MonthFilesPanel.tsx` |
 | Old POS sales | `/old-sales` | `screens/oldpos/OldSalesScreen.tsx` | History brought from the old till |
 | Users & roles | `/users` | `screens/users/` | Staff, waiter PINs, the twelve switches |
 | Devices | `/devices` | `screens/DevicesScreen.tsx`, `screens/devices/` | Connect a phone or tablet; revoke one |
@@ -266,6 +266,7 @@ change the database, add the next number.
 | 0042 | "Ready" in the kitchen; locations |
 | 0043 | Photo switch; the shop's own locations |
 | 0044 | The shop's locations also where the list had been changed |
+| 0045 | Day-wise Excel files: their folders and the rows written |
 
 Money is stored as exact decimals, never as floating-point numbers. Use `Decimal` and `money` from
 `@cl/shared`. Every table is explained in [DATABASE.md](DATABASE.md).

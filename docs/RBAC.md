@@ -90,7 +90,7 @@ Legend: ✔ default grant · ○ grantable by owner (off by default) · ✕ not 
 | `reports.profit` | COGS, margins, operating result | ✔ | ○ | ✕ | ✕ | ✕ | ✕ |
 | `reports.inventory` | Usage, waste, expiry, COGS coverage | ✔ | ✔ | ✕ | ✕ | ✔ | ✕ |
 | `reports.staff` | Staff activity | ✔ | ✔ | ✕ | ✕ | ✕ | ✕ |
-| `reports.export` | CSV/PDF (also needs the report's own permission) | ✔ | ○ | ✕ | ✕ | ○ | ✕ |
+| `reports.export` | Excel/PDF/CSV (also needs the report's own permission) | ✔ | ○ | ✕ | ✕ | ○ | ✕ |
 | `reports.schedule` | Scheduled e-mails | ✔ | ○ | ✕ | ✕ | ✕ | ✕ |
 | **Administration** | | | | | | | |
 | `users.manage` | Non-owner users, PIN resets | ✔ | ○ | ✕ | ✕ | ✕ | ✕ |

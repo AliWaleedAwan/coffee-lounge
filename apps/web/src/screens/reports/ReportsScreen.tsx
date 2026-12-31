@@ -5,7 +5,7 @@
  * behind it, and a report's rows open the next level down (a day → its items; an item → its
  * days). Figures come from the server exactly as the exports will (AC-RPT-1); costs and
  * margins only for those who may see them. With `reports.export`, each report downloads as
- * CSV or PDF (the same figures); the day-end of a finished business date shows, downloads
+ * Excel, PDF or CSV (the same figures); the day-end of a finished business date shows, downloads
  * as a PDF and prints on the counter's receipt printer.
  */
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { Field, SelectField } from '../../components/Field.tsx';
 import { Chart3D, type ChartKind } from './Chart3D.tsx';
 import { Loading } from '../../components/Loading.tsx';
 import { EmailsPanel } from './EmailsPanel.tsx';
+import { MonthFilesPanel } from './MonthFilesPanel.tsx';
 
 type Cell = string | number | null;
 interface Column {
@@ -52,12 +53,14 @@ interface Tile {
   report: string;
   note: string | null;
 }
+type Format = 'xlsx' | 'pdf' | 'csv';
+const FORMAT_NAMES: Record<Format, string> = { xlsx: 'Excel', pdf: 'PDF', csv: 'CSV' };
 interface CatalogEntry {
   key: string;
   title: string;
   filters: string[];
   drillOnly: boolean;
-  formats: ('csv' | 'pdf')[];
+  formats: Format[];
 }
 interface Overview {
   period: { from: string; to: string };
@@ -141,6 +144,7 @@ export function ReportsScreen() {
   const items = catalog.data?.items ?? [];
   const overview = items.some((r) => r.key === 'sales-by-day');
   const me = useMe();
+  const monthFiles = me.data ? permissionSet(me.data).has('reports.export') : false;
   const schedules = me.data ? permissionSet(me.data).has('reports.schedule') : false;
   const open =
     params.get('report') ?? (overview ? null : (items.find((r) => !r.drillOnly)?.key ?? null));
@@ -187,6 +191,9 @@ export function ReportsScreen() {
                   { value: 'day-end', label: 'Day-end' },
                 ]
               : []),
+            ...(monthFiles
+              ? [{ value: 'month-files', label: 'Day-wise sale and purchase (Excel)' }]
+              : []),
             ...items.filter((r) => !r.drillOnly).map((r) => ({ value: r.key, label: r.title })),
             // Reached from another report: shown, so the box says where you are.
             ...(entry?.drillOnly ? [{ value: entry.key, label: entry.title }] : []),
@@ -205,6 +212,8 @@ export function ReportsScreen() {
           <OverviewPanel onOpen={goTo} />
         ) : open === 'day-end' && overview ? (
           <DayEndPanel />
+        ) : open === 'month-files' && monthFiles ? (
+          <MonthFilesPanel />
         ) : open === 'emails' && schedules ? (
           <EmailsPanel
             reports={items.filter((r) => !r.drillOnly).map((r) => ({ key: r.key, title: r.title }))}
@@ -784,7 +793,7 @@ function ReportPanel({
                   href={`${API_BASE}/reports/${entry.key}/export?format=${f}&${query}`}
                   download
                 >
-                  Download {f.toUpperCase()}
+                  Download {FORMAT_NAMES[f]}
                 </a>
               ))}
             </div>
@@ -953,13 +962,18 @@ function DayEndPanel() {
           <h2 id="day-end-head">Day-end · Business date {dayEnd.data.date}</h2>
           <div className="row" role="group" aria-label="Download or print">
             {canExport ? (
-              <a
-                className="btn btn-ghost"
-                href={`${API_BASE}/reports/day-end/export?format=pdf&date=${dayEnd.data.date}`}
-                download
-              >
-                Download PDF
-              </a>
+              <>
+                {(['xlsx', 'pdf'] as const).map((f) => (
+                  <a
+                    key={f}
+                    className="btn btn-ghost"
+                    href={`${API_BASE}/reports/day-end/export?format=${f}&date=${dayEnd.data.date}`}
+                    download
+                  >
+                    Download {FORMAT_NAMES[f]}
+                  </a>
+                ))}
+              </>
             ) : null}
             <button
               type="button"

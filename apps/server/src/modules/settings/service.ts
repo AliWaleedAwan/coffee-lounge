@@ -16,6 +16,7 @@ import type { Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
 import { readSetting, shopTimeZone } from '../../platform/settings.ts';
+import { REPORT_FOLDER, tryFolder } from './report-folder.ts';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 08:00');
 const minutes = (max: number) => z.number().int().min(1).max(max);
@@ -34,7 +35,16 @@ const nameList = z
 
 export interface SettingRule {
   label: string;
-  group: 'Orders' | 'Tables' | 'Billing' | 'Stock' | 'Assets' | 'Privacy' | 'Security' | 'Shop';
+  group:
+    | 'Orders'
+    | 'Tables'
+    | 'Billing'
+    | 'Stock'
+    | 'Assets'
+    | 'Privacy'
+    | 'Security'
+    | 'Shop'
+    | 'Reports';
   hint: string;
   schema: z.ZodType;
   editable: boolean;
@@ -181,6 +191,21 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.boolean(),
     editable: true,
   },
+  // Owner's request (Dec 2026): where the day-wise Excel files are kept, on the shop PC.
+  'reports.sale_folder': {
+    label: 'Folder for the sale files',
+    group: 'Reports',
+    hint: 'On the shop PC, e.g. D:\\Coffee Lounge Reports. An existing Items Wise Sale Details.xlsx there is continued. Empty: not used',
+    schema: REPORT_FOLDER,
+    editable: true,
+  },
+  'reports.purchase_folder': {
+    label: 'Folder for the purchase files',
+    group: 'Reports',
+    hint: 'On the shop PC; may be the same folder. An existing Items Wise Purchase Details.xlsx there is continued. Empty: not used',
+    schema: REPORT_FOLDER,
+    editable: true,
+  },
   // Owner's request (Nov 2026): the owner sets these; 0 is never. Read at every request.
   'security.logout_counter_minutes': {
     label: 'Counter PC and stock devices log out after',
@@ -273,6 +298,8 @@ export async function updateSetting(
       `${rule.label}: ${parsed.error.issues[0]?.message ?? 'not valid'}`,
     );
   }
+  if (key === 'reports.sale_folder' || key === 'reports.purchase_folder')
+    await tryFolder(String(parsed.data));
   const { rows: before } = await tx.query<{ value: unknown }>(
     'SELECT value FROM cl.system_settings WHERE key = $1 FOR UPDATE',
     [key],

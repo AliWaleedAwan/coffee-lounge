@@ -13,6 +13,7 @@ import { dayEndPrintData } from '../../src/modules/printing/day-end-data.ts';
 import { renderDayEnd } from '../../src/modules/printing/index.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
 import { decodeEscPos } from '../support/escpos/decoder.ts';
+import { Book, readRows, serialDate, XLSX_TYPE } from '../../src/modules/reports/xlsx/book.ts';
 import { TradingShop } from '../support/trading.ts';
 
 let fx: IdentityFixture;
@@ -248,10 +249,41 @@ describe('exports (AT-103)', () => {
     expect(pdf.statusCode).toBe(200);
     expect(pdf.headers['content-type']).toBe('application/pdf');
     expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
-    expect((await get(owner, `/reports/audit-log/export?format=pdf`)).statusCode).toBe(400);
+    // Owner's request (Dec 2026): Excel and PDF for every report.
+    const { items } = await json(owner, '/reports');
+    for (const { key, formats } of items as { key: string; formats: string[] }[])
+      expect(formats, key).toEqual(expect.arrayContaining(['xlsx', 'pdf']));
+    expect((await get(owner, `/reports/audit-log/export?format=pdf`)).statusCode).toBe(200);
     expect((await get(owner, `/reports/audit-log/export?format=csv`)).statusCode).toBe(200);
     expect((await get(owner, `/reports/operating-result/export?format=csv`)).statusCode).toBe(400);
-    expect((await get(owner, `/reports/bills/export?format=xlsx`)).statusCode).toBe(400);
+    expect((await get(owner, `/reports/operating-result/export?format=xlsx`)).statusCode).toBe(200);
+    expect((await get(owner, `/reports/bills/export?format=docx`)).statusCode).toBe(400);
+  });
+
+  it('Excel holds the same rows and totals as the screen, as numbers and dates', async () => {
+    const url = `/reports/sales-by-day`;
+    const screen = await json(owner, `${url}?from=${day}&to=${day}`);
+    const res = await get(owner, `${url}/export?format=xlsx&from=${day}&to=${day}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe(XLSX_TYPE);
+    expect(res.headers['content-disposition']).toContain(`sales-by-day_${day}.xlsx`);
+    const book = Book.open(res.rawPayload);
+    expect(book.sheets().map((s) => s.name)).toEqual(['Sales by day', 'Notes']);
+    const sheet = book.sheets()[0];
+    if (!sheet) throw new Error('no sheet');
+    const rows = readRows(book, book.xml(sheet));
+    const columns = screen['columns'] as { key: string; label: string }[];
+    const totals = screen['totals'] as Body;
+    expect([...(rows.get(3)?.cells.values() ?? [])].map((c) => c.value ?? '')).toEqual(
+      columns.map((c) => c.label),
+    );
+    expect(serialDate(rows.get(4)?.cells.get(1)?.value ?? '')).toBe(day);
+    expect(rows.get(5)?.cells.get(1)?.value).toBe('Total');
+    const net = rows.get(5)?.cells.get(columns.findIndex((c) => c.key === 'net_sales') + 1);
+    expect(net).toMatchObject({ kind: 'number', value: totals['net_sales'] });
+    const dayEnd = await get(owner, `/reports/day-end/export?date=${day}&format=xlsx`);
+    expect(dayEnd.statusCode).toBe(200);
+    expect(Book.open(dayEnd.rawPayload).sheets()).toHaveLength(1);
   });
 
   it('need reports.export as well as the report’s own permission, and are audited', async () => {

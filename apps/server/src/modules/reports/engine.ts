@@ -53,8 +53,10 @@ export interface ReportDefinition<F extends { from: string; to: string }> {
   rows: (ctx: ReportContext, filters: F) => Promise<Row[]>;
   /** Derived totals (ratios, results) from the summed ones. */
   derive?: (totals: Record<string, Decimal | null>, ctx: ReportContext) => Record<string, Cell>;
-  /** The files it can be exported as (FINANCE_REPORTING.md §6); both unless said. */
-  formats?: readonly ('csv' | 'pdf')[];
+  /** The files it can be exported as (FINANCE_REPORTING.md §6); all of them unless said. */
+  formats?: readonly ('xlsx' | 'pdf' | 'csv')[];
+  /** What a scheduled e-mail attaches; a PDF unless said. */
+  mailedAs?: 'csv';
   /** Notes printed with the report, e.g. COGS coverage. */
   notes?: (totals: Record<string, Decimal | null>, filters: F) => string[];
 }
