@@ -42,7 +42,8 @@ Passwords and keys you type there are stored encrypted and are never shown again
 ## 5. Reports and e-mails
 
 - **Reports** opens on the overview (today against the same day last week). Every tile and chart opens the report behind it; reports open down to the bills and lines.
-- **Download CSV** / **Download PDF** on any report (needs `reports.export`). On the counter iMac the file goes to Downloads.
+- **Day-wise sale and purchase (Excel)** under Reports: choose the folders once (a folder of its own on the shop PC, such as `D:\Coffee Lounge Reports`; put the old files there first to continue them), then press **Update today** whenever you like. Close the file in Excel before you press.
+- **Download Excel**, **Download PDF** or **Download CSV** on any report (needs `reports.export`). On the counter iMac the file goes to Downloads.
 - **Reports** → **Day-end**: the report of a finished business day (a business day runs 04:00 to 03:59). It is made once at 04:25 and never changes; print it on the receipt printer or download the PDF.
 - **Reports** → **E-mail reports** (top right): which report goes to whom and when. The suggested start (I-18): the day-end daily at 08:00 to you; sales by day weekly on Monday. Without internet the e-mails wait and go when it is back; the list shows each e-mail's status and **Try again now**.
 

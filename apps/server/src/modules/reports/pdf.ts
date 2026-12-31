@@ -10,6 +10,7 @@ import PDFDocument from 'pdfkit';
 import { shopTime } from '../printing/index.ts';
 import type { Cell, Column, Report } from './engine.ts';
 import type { DayEnd } from './day-end.ts';
+import type { MonthTable } from './month-sheet.ts';
 
 export interface PdfBrand {
   shopName: string;
@@ -150,7 +151,7 @@ class Layout {
     this.y = MARGIN + 66;
   }
 
-  private newPage(): void {
+  newPage(): void {
     this.doc.addPage();
     this.header();
   }
@@ -328,6 +329,46 @@ function footer(layout: Layout, f: Report['footer'], timeZone: string): void {
 }
 
 const money = (v: string | null): string => (v === null ? '-' : pdfCell('money', v));
+
+/**
+ * A month of a day-wise file as a PDF: too many columns for one page, so they follow in parts
+ * of ten, each with the dates in front; columns without any figure are left out.
+ */
+export async function renderMonthPdf(
+  table: MonthTable,
+  brand: PdfBrand,
+  options: Pick<PdfOptions, 'compress'> = {},
+): Promise<Buffer> {
+  const PART = 10;
+  const layout = new Layout(
+    brand,
+    { title: table.title, subtitle: 'Rupees, by business date' },
+    true,
+    options.compress ?? true,
+  );
+  const shown = table.headings
+    .map((label, i) => ({ label, i }))
+    .filter(({ i }) => table.rows.some((r) => Number(r.values[i] ?? 0) !== 0));
+  if (shown.length === 0) layout.paragraph('Nothing in this month.', 9);
+  const whole = (v: string | null | undefined) =>
+    v === null || v === undefined || Number(v) === 0 ? '-' : pdfCell('int', v);
+  for (let at = 0; at < shown.length; at += PART) {
+    const part = shown.slice(at, at + PART);
+    if (at > 0) layout.newPage();
+    layout.table(
+      [
+        { label: 'Date', weight: 1, right: false },
+        ...part.map((c) => ({ label: pdfText(c.label), weight: 1, right: true })),
+      ],
+      table.rows.map((r) => [
+        r.date.split('-').reverse().join('/'),
+        ...part.map((c) => whole(r.values[c.i])),
+      ]),
+      ['G.Total', ...part.map((c) => whole(table.totals[c.i]))],
+    );
+  }
+  return layout.finish();
+}
 
 /** The day-end as a PDF (FINANCE_REPORTING.md §7), from its stored figures. */
 export async function renderDayEndPdf(

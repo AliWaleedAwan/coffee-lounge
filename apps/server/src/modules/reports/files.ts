@@ -1,5 +1,5 @@
 /**
- * A report as a file (FINANCE_REPORTING.md §8): the same CSV or PDF for a download on screen
+ * A report as a file (FINANCE_REPORTING.md §8): the same Excel, PDF or CSV for a download on screen
  * (step 6.5) and for a scheduled e-mail (step 6.6), so the two can never differ.
  */
 import { z } from 'zod';
@@ -12,9 +12,11 @@ import { exportFileName, toCsv } from './csv.ts';
 import { REPORTS } from './catalog.ts';
 import { dayEndOf, dayEndView, type StoredDayEnd } from './day-end.ts';
 import { runReport, type Report, type ReportDefinition } from './engine.ts';
+import { dayEndXlsx, reportXlsx } from './xlsx.ts';
+import { XLSX_TYPE } from './xlsx/book.ts';
 import { renderDayEndPdf, renderReportPdf, type PdfBrand } from './pdf.ts';
 
-export const FORMATS = ['csv', 'pdf'] as const;
+export const FORMATS = ['xlsx', 'pdf', 'csv'] as const;
 export type Format = (typeof FORMATS)[number];
 
 export interface ReportFile {
@@ -53,7 +55,7 @@ export async function filterLabels(
   return labels;
 }
 
-async function pdfSetup(db: Queryable): Promise<{ brand: PdfBrand; timeZone: string }> {
+export async function pdfSetup(db: Queryable): Promise<{ brand: PdfBrand; timeZone: string }> {
   const branding = await readBranding(db);
   return {
     brand: {
@@ -74,6 +76,10 @@ export async function reportFile(
   const name = exportFileName(report, labels, format);
   if (format === 'csv')
     return { name, contentType: 'text/csv; charset=utf-8', body: toCsv(report) };
+  if (format === 'xlsx') {
+    const { shopName } = await readBranding(db);
+    return { name, contentType: XLSX_TYPE, body: reportXlsx(report, shopName) };
+  }
   const { brand, timeZone } = await pdfSetup(db);
   return {
     name,
@@ -86,9 +92,16 @@ export async function dayEndFile(
   db: Queryable,
   d: StoredDayEnd,
   canProfit: boolean,
+  format: 'pdf' | 'xlsx' = 'pdf',
 ): Promise<ReportFile> {
   const { brand, timeZone } = await pdfSetup(db);
   const view = dayEndView(d.report, canProfit);
+  if (format === 'xlsx')
+    return {
+      name: `day-end_${d.date}.xlsx`,
+      contentType: XLSX_TYPE,
+      body: dayEndXlsx(view, brand.shopName),
+    };
   return {
     name: `day-end_${d.date}.pdf`,
     contentType: 'application/pdf',
@@ -161,7 +174,7 @@ export async function scheduledFile(
   const filters = parseInput(def.filters, { ...input.filters, ...input.period });
   const labels = await filterLabels(db, filters, def.key);
   const result = await runReport(def, { db, can: input.can, today: input.today }, filters, labels);
-  const format: Format = (def.formats ?? FORMATS).includes('pdf') ? 'pdf' : 'csv';
+  const format: Format = def.mailedAs ?? 'pdf';
   const file = await reportFile(db, result, labels, format);
   return {
     ...file,

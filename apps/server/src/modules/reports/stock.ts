@@ -135,3 +135,46 @@ export async function purchases(
   );
   return rows;
 }
+
+/** What was bought, by business date, by stock category or by item, from posted receipts. */
+export async function purchasesBy(
+  db: Queryable,
+  by: 'day' | 'category' | 'item',
+  f: StockFilter & {
+    stockCategory?: string | undefined;
+    inventoryItemId?: string | undefined;
+    supplierId?: string | undefined;
+  },
+): Promise<Row[]> {
+  // Fixed pieces of SQL, chosen by the report; nothing typed by anyone goes in here.
+  const pieces = {
+    day: {
+      columns: 'r.business_date::text AS date',
+      group: 'r.business_date',
+      order: 'r.business_date',
+    },
+    category: {
+      columns: `COALESCE(NULLIF(btrim(i.category), ''), 'Mixed') AS category`,
+      group: '1',
+      order: 'sum(l.line_cost) DESC, 1',
+    },
+    item: {
+      columns: `i.id::text AS item_id, i.name AS item, COALESCE(NULLIF(btrim(i.category), ''), 'Mixed') AS category,
+                i.base_uom AS unit, sum(l.qty_base)::text AS qty`,
+      group: 'i.id',
+      order: 'sum(l.line_cost) DESC, i.name, i.id',
+    },
+  }[by];
+  const { rows } = await db.query<Raw>(
+    `SELECT ${pieces.columns}, count(DISTINCT r.id)::int AS receipts, sum(l.line_cost)::text AS cost
+       FROM cl.purchase_receipts r
+       JOIN cl.purchase_receipt_lines l ON l.receipt_id = r.id
+       JOIN cl.inventory_items i ON i.id = l.item_id
+      WHERE r.status = 'posted' AND r.business_date BETWEEN $1::date AND $2::date
+        AND ($3::text IS NULL OR lower(i.category) = lower($3)) AND ($4::bigint IS NULL OR i.id = $4)
+        AND ($5::bigint IS NULL OR r.supplier_id = $5)
+      GROUP BY ${pieces.group} ORDER BY ${pieces.order}`,
+    [f.from, f.to, f.stockCategory ?? null, f.inventoryItemId ?? null, f.supplierId ?? null],
+  );
+  return rows;
+}

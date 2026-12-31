@@ -15,7 +15,7 @@ import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { useSignedIn } from '../Shell.tsx';
 import { Loading } from '../../components/Loading.tsx';
 
-interface Setting {
+export interface Setting {
   key: string;
   value: unknown;
   version: number;
@@ -36,7 +36,7 @@ interface Branding {
   version: number;
 }
 
-function useSettings() {
+export function useSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: ({ signal }) => api<{ items: Setting[]; branding: Branding }>('/settings', { signal }),
@@ -114,7 +114,7 @@ function logoutChoices(current: number) {
   ];
 }
 
-function SettingRow({ setting }: { setting: Setting }) {
+export function SettingRow({ setting }: { setting: Setting }) {
   const writes = useWritesAllowed();
   const mayFinancial = permissionSet(useSignedIn()).has('settings.financial');
   const isList = Array.isArray(setting.value);
@@ -219,7 +219,9 @@ function SettingRow({ setting }: { setting: Setting }) {
       ) : (
         <Field
           label={setting.label}
-          inputMode={kind === 'number' ? 'numeric' : 'decimal'}
+          inputMode={
+            kind === 'number' ? 'numeric' : setting.group === 'Reports' ? 'text' : 'decimal'
+          }
           hint={setting.hint}
           value={value}
           onChange={(e) => {

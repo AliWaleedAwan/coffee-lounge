@@ -2,7 +2,7 @@
  * Report routes (API.md §5.14; Phase 6 steps 6.1 and 6.5). Each report is its own route with
  * its own permission, so the route × role matrix covers every one; `GET /reports` lists
  * those the caller may open. Without a period, a report covers this business month to
- * today. Its export (`/reports/<key>/export?format=csv|pdf`) is the same report, needing
+ * today. Its export (`/reports/<key>/export?format=xlsx|pdf|csv`) is the same report, needing
  * `reports.export` as well, and is audited. The day-end report has its own routes.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -18,7 +18,17 @@ import { authOf, factsOf } from '../identity/index.ts';
 import { requestPrint } from '../printing/index.ts';
 import { REPORTS } from './catalog.ts';
 import { completedDay, dayEndOf, dayEndView } from './day-end.ts';
-import { dayEndFile, filterLabels, FORMATS, reportFile } from './files.ts';
+import { dayEndFile, filterLabels, FORMATS, pdfSetup, reportFile } from './files.ts';
+import {
+  listMonthFiles,
+  MONTH_FILE_COSTS,
+  MONTH_FILES,
+  monthFileBytes,
+  monthFileTable,
+  updateMonthFile,
+} from './month-files.ts';
+import { renderMonthPdf } from './pdf.ts';
+import { XLSX_TYPE } from './xlsx/book.ts';
 import { runReport, type ReportDefinition } from './engine.ts';
 import { overview } from './overview.ts';
 import { checkPeriod, monthOf } from './periods.ts';
@@ -82,9 +92,9 @@ export async function reportRoutes(
       ...(facts.ip ? { ip: facts.ip } : {}),
     };
   };
-  const sendFile = (reply: FastifyReply, format: 'csv' | 'pdf', name: string, body: Buffer) =>
+  const sendFile = (reply: FastifyReply, contentType: string, name: string, body: Buffer) =>
     reply
-      .header('content-type', format === 'csv' ? 'text/csv; charset=utf-8' : 'application/pdf')
+      .header('content-type', contentType)
       .header('content-disposition', `attachment; filename="${name}"`)
       .header('cache-control', 'no-store')
       .header('x-content-type-options', 'nosniff')
@@ -120,11 +130,11 @@ export async function reportRoutes(
       const formats = def.formats ?? FORMATS;
       const format = (request.query as Record<string, unknown>)['format'];
       if (typeof format !== 'string' || !(formats as readonly string[]).includes(format)) {
-        throw new AppError('VALIDATION_FAILED', `format must be ${formats.join(' or ')}`);
+        throw new AppError('VALIDATION_FAILED', `format must be ${formats.join(', ')}`);
       }
       const { report, labels } = await prepare(request, ['format']);
       const kind = format as (typeof FORMATS)[number];
-      const { name, body } = await reportFile(pool, report, labels, kind);
+      const { name, contentType, body } = await reportFile(pool, report, labels, kind);
       await writeAudit(pool, who(request), {
         action: 'report.export',
         entityType: 'report',
@@ -137,12 +147,69 @@ export async function reportRoutes(
           file: name,
         },
       });
-      return sendFile(reply, kind, name, body);
+      return sendFile(reply, contentType, name, body);
     });
   };
   // Each definition parses its own filters; the router only needs the period they share.
   for (const def of REPORTS)
     register(def as unknown as ReportDefinition<{ from: string; to: string }>);
+
+  // ---------------------------------------------------------------- the month files
+
+  const exporting = { config: { permission: 'reports.export' } };
+  app.get('/reports/month-files', exporting, async (request) => {
+    const permissions = authOf(request).permissions;
+    const mayRead = permissions.has(MONTH_FILE_COSTS);
+    return { items: mayRead ? await listMonthFiles(pool, (p) => permissions.has(p)) : [] };
+  });
+
+  for (const file of MONTH_FILES) {
+    const config = { config: { permission: file.permission, alsoNeeds: 'reports.export' } };
+    // A sale file also shows the day's purchase and what is left of the sale after it.
+    const requireCosts = (request: FastifyRequest) => {
+      if (!authOf(request).permissions.has(MONTH_FILE_COSTS))
+        throw new AppError(
+          'FORBIDDEN',
+          `This file shows purchase costs: you need the ${MONTH_FILE_COSTS} permission for it`,
+        );
+    };
+
+    // Writes the same row again when pressed again, so a repeated request does no harm.
+    app.post(`/reports/month-files/${file.key}`, config, async (request) => {
+      requireCosts(request);
+      return updateMonthFile(pool, who(request), file, await businessDateOf(pool, now()));
+    });
+
+    app.get(`/reports/month-files/${file.key}/file`, config, async (request, reply) => {
+      requireCosts(request);
+      const query = parseInput(
+        z
+          .object({
+            format: z.enum(['xlsx', 'pdf']),
+            month: z
+              .string()
+              .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM')
+              .optional(),
+          })
+          .strict(),
+        request.query,
+      );
+      let name = file.fileName;
+      let body: Buffer;
+      if (query.format === 'xlsx') body = await monthFileBytes(pool, file);
+      else {
+        const table = await monthFileTable(pool, file, query.month);
+        name = `${file.key}_${table.month}.pdf`;
+        body = await renderMonthPdf(table, (await pdfSetup(pool)).brand);
+      }
+      await writeAudit(pool, who(request), {
+        action: 'report.export',
+        entityType: 'report',
+        after: { report: file.key, format: query.format, file: name },
+      });
+      return sendFile(reply, query.format === 'pdf' ? 'application/pdf' : XLSX_TYPE, name, body);
+    });
+  }
 
   // ---------------------------------------------------------------- the day-end (P6-9)
 
@@ -169,22 +236,23 @@ export async function reportRoutes(
     { config: { permission: 'reports.sales', alsoNeeds: 'reports.export' } },
     async (request, reply) => {
       const query = parseInput(
-        z.object({ date: localDate.optional(), format: z.literal('pdf') }).strict(),
+        z.object({ date: localDate.optional(), format: z.enum(['pdf', 'xlsx']) }).strict(),
         request.query,
       );
       const d = await dayEndFor(query.date);
-      const { name, body } = await dayEndFile(
+      const { name, contentType, body } = await dayEndFile(
         pool,
         d,
         authOf(request).permissions.has('reports.profit'),
+        query.format,
       );
       await writeAudit(pool, who(request), {
         action: 'report.export',
         entityType: 'day_end_report',
         entityId: d.id,
-        after: { report: 'day-end', format: 'pdf', date: d.date, file: name },
+        after: { report: 'day-end', format: query.format, date: d.date, file: name },
       });
-      return sendFile(reply, 'pdf', name, body);
+      return sendFile(reply, contentType, name, body);
     },
   );
 

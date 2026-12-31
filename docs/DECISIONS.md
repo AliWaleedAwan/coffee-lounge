@@ -97,4 +97,6 @@
 | `assets.categories` | Furniture · Cutlery & crockery · Kitchen equipment · Coffee equipment · Refrigeration · Devices & electronics · POS hardware · Decoration · Cleaning · Other | Phase 5 step 5.6 |
 | `floor.locations` | Family Hall · Bachelor Room · Gazebo One · Gazebo Two · Gazebo Three · Gazebo Four · Front Lawn · Side Lawn · Veranda Left Side · Veranda Right Side | Owner, Dec 2026 (where an order is served; the shop's own places) |
 | `menu.show_photos` | true | Owner, Dec 2026 (item photos on the guest's and the waiter's menu) |
+| `reports.sale_folder` | empty (not used until a folder on the shop PC is chosen) | Owner, Dec 2026 (day-wise Excel files; FINANCE_REPORTING.md §8.1) |
+| `reports.purchase_folder` | empty | Owner, Dec 2026 |
 | `assets.locations` | Bar · Kitchen · Dining area · Store room · Office | Phase 5 step 5.6 |

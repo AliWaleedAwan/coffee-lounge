@@ -4,7 +4,9 @@
  * and drills from the day to its items. Accessibility on the overview and a report (AT-86).
  * Step 6.5: a report downloaded as CSV, and the day-end. Step 6.6: a scheduled e-mail.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { expectAccessible, logIn, registerDevice, shop } from './support.ts';
 
@@ -109,6 +111,28 @@ test('the owner overview, a tile to its report, and a day down to its items', as
   await expect(page.getByRole('table', { name: 'Sales' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download PDF' })).toBeVisible();
   await expectAccessible(page, 'day-end');
+
+  // The day-wise files: choose the folder, write today's row, download the file.
+  const folder = mkdtempSync(path.join(tmpdir(), 'cl-e2e-files-'));
+  try {
+    await page
+      .getByLabel('Report', { exact: true })
+      .selectOption({ label: 'Day-wise sale and purchase (Excel)' });
+    const sale = page.getByRole('region', { name: 'Day-wise sale by category' });
+    await expect(sale.getByRole('button', { name: 'Update today' })).toBeDisabled();
+    await page.getByLabel('Folder for the sale files').fill(folder);
+    await page.getByRole('button', { name: 'Save Folder for the sale files' }).click();
+    await sale.getByRole('button', { name: 'Update today' }).click();
+    await expect(sale.getByRole('status')).toContainText('is written in the sheet');
+    const [excel] = await Promise.all([
+      page.waitForEvent('download'),
+      sale.getByRole('link', { name: 'Download Excel' }).click(),
+    ]);
+    expect(excel.suggestedFilename()).toBe('Items Wise Sale Details.xlsx');
+    await expectAccessible(page, 'day-wise files');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 
   // Step 6.6: a scheduled e-mail, and the mailbox it goes out from.
   await page.getByRole('button', { name: 'E-mail reports' }).click();

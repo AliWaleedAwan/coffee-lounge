@@ -55,7 +55,7 @@ const slug = (text: string): string =>
 export function exportFileName(
   report: Pick<Report, 'key' | 'period' | 'filters'>,
   labels: Record<string, string>,
-  extension: 'csv' | 'pdf',
+  extension: 'xlsx' | 'csv' | 'pdf',
 ): string {
   const parts = [report.key, report.period.from];
   if (report.period.to !== report.period.from) parts.push(report.period.to);

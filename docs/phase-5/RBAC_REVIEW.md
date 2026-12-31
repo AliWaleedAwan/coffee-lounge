@@ -35,7 +35,7 @@ Permissions in table 3.E that no route names are checked inside services (`inven
 
 <!-- generated:start (rbac-review.test.ts) -->
 
-### A. Every staff route (288)
+### A. Every staff route (303)
 
 Access: a permission key (checked before the handler, SEC-ALL), `session` (any logged-in user: their own data only), `device` (a registered device, before login), `public` (no device yet).
 
@@ -236,6 +236,15 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | GET | `/reports/ledger/export` | `ledger.read` + `reports.export` |
 | GET | `/reports/menu-engineering` | `reports.profit` |
 | GET | `/reports/menu-engineering/export` | `reports.profit` + `reports.export` |
+| GET | `/reports/month-files` | `reports.export` |
+| POST | `/reports/month-files/category-purchase` | `reports.inventory` + `reports.export` |
+| GET | `/reports/month-files/category-purchase/file` | `reports.inventory` + `reports.export` |
+| POST | `/reports/month-files/category-sale` | `reports.sales` + `reports.export` |
+| GET | `/reports/month-files/category-sale/file` | `reports.sales` + `reports.export` |
+| POST | `/reports/month-files/item-purchase` | `reports.inventory` + `reports.export` |
+| GET | `/reports/month-files/item-purchase/file` | `reports.inventory` + `reports.export` |
+| POST | `/reports/month-files/item-sale` | `reports.sales` + `reports.export` |
+| GET | `/reports/month-files/item-sale/file` | `reports.sales` + `reports.export` |
 | GET | `/reports/old-pos` | `reports.sales` |
 | GET | `/reports/operating-result` | `reports.profit` |
 | GET | `/reports/operating-result/export` | `reports.profit` + `reports.export` |
@@ -243,6 +252,12 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | GET | `/reports/payment-mix` | `reports.sales` |
 | GET | `/reports/payment-mix/export` | `reports.sales` + `reports.export` |
 | GET | `/reports/purchases` | `reports.inventory` |
+| GET | `/reports/purchases-by-category` | `reports.inventory` |
+| GET | `/reports/purchases-by-category/export` | `reports.inventory` + `reports.export` |
+| GET | `/reports/purchases-by-day` | `reports.inventory` |
+| GET | `/reports/purchases-by-day/export` | `reports.inventory` + `reports.export` |
+| GET | `/reports/purchases-by-item` | `reports.inventory` |
+| GET | `/reports/purchases-by-item/export` | `reports.inventory` + `reports.export` |
 | GET | `/reports/purchases/export` | `reports.inventory` + `reports.export` |
 | GET | `/reports/sales-by-category` | `reports.sales` |
 | GET | `/reports/sales-by-category/export` | `reports.sales` + `reports.export` |

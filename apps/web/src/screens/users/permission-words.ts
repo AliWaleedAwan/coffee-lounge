@@ -74,7 +74,7 @@ const WORDS: Record<string, string> = {
   'reports.inventory': 'Stock, waste and expiry reports',
   'reports.staff': 'Staff activity reports',
   'reports.schedule': 'Reports sent by e-mail',
-  'reports.export': 'Download reports (CSV or PDF)',
+  'reports.export': 'Download reports (Excel, PDF or CSV)',
   'users.manage': 'Add and change staff, reset PINs',
   'roles.manage': 'Change what roles and people may do',
   'devices.manage': 'Add and remove devices',
