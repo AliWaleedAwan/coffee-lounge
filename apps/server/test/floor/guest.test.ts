@@ -12,6 +12,7 @@ import { LiveHub } from '../../src/platform/live-hub.ts';
 import { publish } from '../../src/platform/outbox.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 
 let fx: IdentityFixture;
 let owner: Client;
@@ -157,6 +158,7 @@ beforeAll(async () => {
   await fx.hub.start();
   await fx.customer.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${String((fx.customer.server.address() as AddressInfo).port)}/api/customer/v1`;
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   await fx.addUser('gs-cash', ['cashier']);
   cashier = await fx.loggedIn('gs-cash');

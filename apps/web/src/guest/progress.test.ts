@@ -41,8 +41,19 @@ describe('guest order progress', () => {
       headline: 'Waiting for staff to confirm',
     });
     expect(progressOf(round('accepted'), false)).toMatchObject({
+      step: 1,
+      headline: 'Accepted. Being prepared soon',
+    });
+    expect(progressOf({ ...round('accepted'), preparing: true }, false)).toMatchObject({
       step: 2,
-      headline: 'Being prepared',
+      headline: 'Being prepared now',
+    });
+    expect(progressOf({ ...round('accepted'), preparing: true, ready: true }, false)).toMatchObject(
+      { step: 2, headline: 'Ready: coming to your table' },
+    );
+    expect(progressOf({ ...round('accepted'), preparing: true, ready: true }, true)).toMatchObject({
+      step: 3,
+      headline: 'Ready: collect it at the counter',
     });
     expect(
       progressOf(round('accepted', [line({ pickedUp: 1, served: 1, open: 1 })]), false).step,

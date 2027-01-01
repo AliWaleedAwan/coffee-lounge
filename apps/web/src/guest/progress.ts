@@ -35,7 +35,17 @@ export function progressOf(round: Round, takeaway: boolean): Progress {
   }
   const live = round.lines.filter((l) => l.cancelled < l.qty);
   const allPicked = live.length > 0 && live.every((l) => l.open === 0);
-  if (!allPicked) return { step: 2, steps, headline: 'Being prepared' };
+  if (!allPicked) {
+    if (round.ready) {
+      return takeaway
+        ? { step: 3, steps, headline: 'Ready: collect it at the counter' }
+        : { step: 2, steps, headline: 'Ready: coming to your table' };
+    }
+    // The kitchen has it but has not started: the timeline must not run ahead of it.
+    return round.preparing || live.some((l) => l.pickedUp > 0)
+      ? { step: 2, steps, headline: 'Being prepared now' }
+      : { step: 1, steps, headline: 'Accepted. Being prepared soon' };
+  }
   const served = live.every((l) => l.served >= l.pickedUp);
   if (takeaway) return { step: 3, steps, headline: 'Ready: collect it at the counter' };
   return served

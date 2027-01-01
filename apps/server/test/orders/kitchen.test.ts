@@ -167,11 +167,15 @@ describe('kitchen tickets', () => {
     const first = await staffRound([{ variantId: menu.coffee, qty: 2 }]);
     const [ticket] = await tickets(first.roundId);
     expect(ticket).toMatchObject({ kind: 'new', status: 'open' });
-    expect(ticket?.ticket_no).toMatch(/^K-\d{4}-\d{3}$/);
+    // The order's own number; what is added later counts on.
+    expect(ticket?.ticket_no).toMatch(/^\d{7}$/);
     const next = await staff(owner, 'POST', `/sessions/${first.sessionId}/rounds`, {
       lines: [{ variantId: menu.cake, qty: 1, modifierOptionIds: [], notes: 'birthday candle' }],
     });
-    expect((await tickets(String(next.body['id'])))[0]?.kind).toBe('supplement');
+    expect((await tickets(String(next.body['id'])))[0]).toMatchObject({
+      kind: 'supplement',
+      ticket_no: `${ticket?.ticket_no ?? ''}-2`,
+    });
 
     const view = await staff(owner, 'GET', `/tickets/${ticket?.id ?? ''}`);
     expect(view.body).toMatchObject({

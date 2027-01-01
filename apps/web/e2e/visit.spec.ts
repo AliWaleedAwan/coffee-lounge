@@ -5,7 +5,14 @@
  * Named to run last: it adds a menu and a table.
  */
 import { devices, expect, test, type Page } from '@playwright/test';
-import { expectAccessible, logIn, registerDevice, shop } from './support.ts';
+import {
+  expectAccessible,
+  fromAnotherDevice,
+  logIn,
+  registerDevice,
+  shop,
+  staffAcceptFirst,
+} from './support.ts';
 
 const SHOTS = process.env['E2E_SCREENSHOT_DIR'];
 
@@ -25,6 +32,7 @@ test('J1: scan, cappuccino large with oat milk, send, follow, ask for the bill',
   const s = shop();
   await registerDevice(page, s.codes[14] ?? '');
   await logIn(page, s.owner.username, s.owner.password);
+  await staffAcceptFirst(page, false);
   const cat = await staffPost(page, '/menu/categories', { name: 'Rooftop menu' });
   const milk = await staffPost(page, '/modifier-groups', {
     name: 'Milk',
@@ -58,7 +66,7 @@ test('J1: scan, cappuccino large with oat milk, send, follow, ask for the bill',
   };
 
   const started = Date.now();
-  await guest.goto(qr.items[0]?.url ?? ''); // the camera opens the link
+  await guest.goto(fromAnotherDevice(qr.items[0]?.url ?? '')); // the camera opens the link
   await expectAccessible(guest, 'guest landing');
   await tap('View menu');
   // Many categories: the tab row scrolls, the page never scrolls sideways on a phone.
@@ -75,18 +83,13 @@ test('J1: scan, cappuccino large with oat milk, send, follow, ask for the bill',
   await tap(/View order · 1 item/);
   await expect(guest.getByRole('region', { name: 'Your order' })).toContainText('Total Rs 930');
   await tap('Send order');
-  await expect(guest.getByRole('heading', { name: 'Waiting for staff to confirm' })).toBeVisible();
+  // No staff check (owner, Jan 2027): the kitchen has it at once.
+  await expect(guest.getByRole('heading', { name: 'Being prepared' })).toBeVisible();
   expect(taps).toBeLessThanOrEqual(8);
   expect(Date.now() - started).toBeLessThan(60_000);
   await expectAccessible(guest, 'guest status');
 
-  // Staff accept and the kitchen hands it over: the guest's screen follows by itself.
-  const approvals = (await (await page.request.get('/api/staff/v1/approvals')).json()) as {
-    items: { id: string; session: { tableName: string | null } }[];
-  };
-  const round = approvals.items.find((r) => r.session.tableName === 'Rooftop');
-  await staffPost(page, `/rounds/${round?.id ?? ''}/accept`, {});
-  await expect(guest.getByRole('heading', { name: 'Being prepared' })).toBeVisible();
+  // The kitchen hands it over: the guest's screen follows by itself.
   const pickup = (await (await page.request.get('/api/staff/v1/pickup')).json()) as {
     tickets: { id: string; where: string }[];
   };
@@ -101,5 +104,6 @@ test('J1: scan, cappuccino large with oat milk, send, follow, ask for the bill',
   await expect(guest.getByText('Bill requested. A staff member is on the way.')).toBeVisible();
   await page.getByRole('link', { name: 'Bills & payments' }).click();
   await expect(page.getByRole('option', { name: /Rooftop/ })).toContainText('Asked for the bill');
+  await staffAcceptFirst(page, true);
   await phone.close();
 });

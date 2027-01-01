@@ -10,12 +10,15 @@ import { api, messageOf } from '../../api/client.ts';
 import { HeldToast, useHeldAction } from '../../components/HeldAction.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { Loading } from '../../components/Loading.tsx';
+import { clockFormat } from '../../branding/clock.ts';
 
 interface PickupTicket {
   id: string;
   ticketNo: string;
   where: string;
   acceptedAt: string;
+  started: boolean;
+  ready: boolean;
   uncollected: boolean;
   lines: {
     orderLineId: string;
@@ -28,7 +31,7 @@ interface PickupTicket {
   }[];
 }
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function PickupScreen() {
   const client = useQueryClient();
@@ -49,6 +52,12 @@ export function PickupScreen() {
     mutationFn: (ticketId: string) =>
       api(`/tickets/${ticketId}/reprint`, { method: 'POST', body: {} }),
   });
+  // Each press shows on the waiter's tablet, the till and the guest's phone at once.
+  const start = useMutation({
+    mutationFn: (t: { id: string; step: 'start' | 'ready' }) =>
+      api(`/tickets/${t.id}/${t.step}`, { method: 'POST', body: {} }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['pickup'] }),
+  });
   const tickets = queue.data?.tickets ?? [];
   return (
     <>
@@ -56,6 +65,11 @@ export function PickupScreen() {
       {queue.isError ? (
         <div role="alert" className="banner banner-danger">
           {messageOf(queue.error)}
+        </div>
+      ) : null}
+      {start.isError ? (
+        <div role="alert" className="banner banner-danger">
+          {messageOf(start.error)}
         </div>
       ) : null}
       {reprint.isError ? (
@@ -77,6 +91,34 @@ export function PickupScreen() {
                 <span className="muted">
                   {t.ticketNo} · {time.format(new Date(t.acceptedAt))}
                 </span>
+                {t.ready ? (
+                  <span className="chip chip-ok">Ready</span>
+                ) : t.started ? (
+                  <>
+                    <span className="chip chip-info">Preparing</span>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={!writes || start.isPending}
+                      onClick={() => {
+                        start.mutate({ id: t.id, step: 'ready' });
+                      }}
+                    >
+                      Ready <span className="visually-hidden">ticket {t.ticketNo}</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!writes || start.isPending}
+                    onClick={() => {
+                      start.mutate({ id: t.id, step: 'start' });
+                    }}
+                  >
+                    Accept and start <span className="visually-hidden">ticket {t.ticketNo}</span>
+                  </button>
+                )}
                 {t.uncollected ? (
                   <span className="chip chip-danger">Waiting over 30 min</span>
                 ) : null}

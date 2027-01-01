@@ -16,6 +16,7 @@ import { rupees } from '../../order/cart.ts';
 import { useCommand } from '../counter/useCommand.ts';
 import { useSignedIn } from '../Shell.tsx';
 import { Loading } from '../../components/Loading.tsx';
+import { DeliveryLocationField, knownCustomer } from './customer.tsx';
 
 interface DeliveryItem {
   id: string;
@@ -462,6 +463,7 @@ function Resolve({ d, riders }: { d: DeliveryItem; riders: Rider[] }) {
 
 function NewDelivery() {
   const writes = useWritesAllowed();
+  const [known, setKnown] = useState<string | null>(null);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
@@ -554,17 +556,28 @@ function NewDelivery() {
           value={form.customerPhone}
           onChange={(e) => {
             set('customerPhone')(e.target.value);
+            setKnown(null);
+          }}
+          onBlur={() => {
+            void knownCustomer(form.customerPhone).then((c) => {
+              if (!c) return;
+              setForm((f) => ({
+                ...f,
+                customerName: f.customerName || (c.name ?? ''),
+                address: f.address || (c.location ?? ''),
+              }));
+              setKnown(c.name ?? 'this customer');
+            });
           }}
         />
       </div>
-      <Field
-        label="Address"
-        maxLength={300}
-        value={form.address}
-        onChange={(e) => {
-          set('address')(e.target.value);
-        }}
-      />
+      {known ? (
+        <p role="status" className="muted">
+          Known customer: {known}. Their name and address are filled in where empty; change them if
+          they differ today.
+        </p>
+      ) : null}
+      <DeliveryLocationField value={form.address} onChange={set('address')} />
       <div className="row">
         <Field
           label="Landmark"

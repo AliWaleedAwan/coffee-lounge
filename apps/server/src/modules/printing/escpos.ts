@@ -50,6 +50,9 @@ function encode(text: string): number[] {
   return bytes;
 }
 
+/** Opens a drawer on the printer's RJ11 port: ESC p, pin 2, 50 ms on, 500 ms off (step 8.7). */
+export const DRAWER_PULSE = Buffer.from([ESC, 0x70, 0, 25, 250]);
+
 export type Align = 'left' | 'center' | 'right';
 
 /** One printed line as the paper shows it: for on-screen previews (receipt design). */
@@ -59,12 +62,38 @@ export interface PreviewLine {
   bold: boolean;
   wide: boolean;
   tall: boolean;
+  /** How many times wider and taller than normal: 1 to 4. */
+  scaleX: number;
+  scaleY: number;
 }
+
+/** A 1-bit picture (rows of bytes, top bit left, 1 = black), printed as a raster image. */
+export interface RasterImage {
+  width: number;
+  height: number;
+  data: Buffer;
+}
+
+const BAND_ROWS = 64;
+
+/**
+ * White paper under the last line: 10 mm at 8 dots to the millimetre. The shop's printer cuts
+ * right under what it printed last, through the last line at times (photo, 30 Dec 2026). The
+ * white at the top of a slip is the way from the print head to the knife; no command removes it.
+ */
+const FOOT_DOTS = 80;
 
 export class EscPos {
   private readonly out: number[] = [ESC, 0x40, ESC, 0x74, 0]; // initialise; code page 0 = CP437
   private readonly shown: PreviewLine[] = [];
-  private state = { align: 'left' as Align, bold: false, wide: false, tall: false };
+  private state = {
+    align: 'left' as Align,
+    bold: false,
+    wide: false,
+    tall: false,
+    scaleX: 1,
+    scaleY: 1,
+  };
 
   line(text = ''): this {
     this.out.push(...encode(text), LF);
@@ -78,11 +107,35 @@ export class EscPos {
     return this;
   }
 
-  /** Double width and/or height (GS !). */
-  size(double: { width?: boolean; height?: boolean }): this {
-    this.out.push(GS, 0x21, (double.width ? 0x10 : 0) | (double.height ? 0x01 : 0));
-    this.state.wide = Boolean(double.width);
-    this.state.tall = Boolean(double.height);
+  /** Larger text, up to four times (GS !); `true` is double. */
+  size(by: { width?: boolean | number; height?: boolean | number }): this {
+    const times = (v: boolean | number | undefined) => (v === true ? 2 : !v ? 1 : v);
+    const x = times(by.width);
+    const y = times(by.height);
+    this.out.push(GS, 0x21, ((x - 1) << 4) | (y - 1));
+    Object.assign(this.state, { wide: x > 1, tall: y > 1, scaleX: x, scaleY: y });
+    return this;
+  }
+
+  /** A picture (GS v 0). Not in `preview()`: the screen draws it from the same bits. */
+  raster(image: RasterImage): this {
+    const rowBytes = Math.ceil(image.width / 8);
+    this.out.push(GS, 0x76, 0x30, 0, rowBytes & 0xff, rowBytes >> 8);
+    this.out.push(image.height & 0xff, image.height >> 8, ...image.data, LF);
+    return this;
+  }
+
+  /**
+   * A whole slip as a picture, sent in low bands: printers with little memory take those, and
+   * without a line feed between them no white gap shows.
+   */
+  picture(image: RasterImage): this {
+    const rowBytes = Math.ceil(image.width / 8);
+    for (let y = 0; y < image.height; y += BAND_ROWS) {
+      const rows = Math.min(BAND_ROWS, image.height - y);
+      this.out.push(GS, 0x76, 0x30, 0, rowBytes & 0xff, rowBytes >> 8, rows & 0xff, rows >> 8);
+      this.out.push(...image.data.subarray(y * rowBytes, (y + rows) * rowBytes));
+    }
     return this;
   }
 
@@ -102,9 +155,12 @@ export class EscPos {
     return this;
   }
 
-  /** Feed past the cutter, then a partial cut (GS V 66 n). */
+  /**
+   * White under the last line (ESC J), on past the knife, then a partial cut (GS V 66 n): the
+   * slip hangs by a point and comes off with a light pull, so two in a row never print as one.
+   */
   cut(canCut: boolean): this {
-    if (canCut) this.out.push(GS, 0x56, 66, 3);
+    if (canCut) this.out.push(ESC, 0x4a, FOOT_DOTS, GS, 0x56, 66, 3);
     else this.feed(5);
     return this;
   }
@@ -112,6 +168,23 @@ export class EscPos {
   bytes(): Buffer {
     return Buffer.from(this.out);
   }
+}
+
+/** The picture without the white rows above and below it: they only cost paper. */
+export function trimRows(image: RasterImage): RasterImage {
+  const rowBytes = Math.ceil(image.width / 8);
+  const white = (y: number) =>
+    image.data.subarray(y * rowBytes, (y + 1) * rowBytes).every((b) => b === 0);
+  let top = 0;
+  let end = image.height;
+  while (top < end && white(top)) top += 1;
+  while (end > top && white(end - 1)) end -= 1;
+  if (top === end) return image;
+  return {
+    width: image.width,
+    height: end - top,
+    data: image.data.subarray(top * rowBytes, end * rowBytes),
+  };
 }
 
 // ---------------------------------------------------------------- layout helpers

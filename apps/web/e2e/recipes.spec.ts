@@ -55,7 +55,7 @@ test('a recipe written on screen; the drink follows its milk on guest and staff 
   await page.getByRole('button', { name: 'Start a recipe' }).click();
   await page.getByRole('button', { name: 'Add ingredient' }).click();
   const row = page.getByRole('group', { name: 'Ingredient new' });
-  await row.getByLabel('Ingredient').selectOption({ label: 'E2E recipe milk' });
+  await row.getByLabel('Ingredient', { exact: true }).selectOption({ label: 'E2E recipe milk' });
   await page
     .getByRole('group', { name: 'Ingredient E2E recipe milk' })
     .getByLabel('Quantity')
@@ -80,7 +80,7 @@ test('a recipe written on screen; the drink follows its milk on guest and staff 
     await guest.goto(qr.items[0]?.url ?? '');
     await guest.getByRole('button', { name: 'View menu' }).click();
     await guest.getByRole('tab', { name: 'Recipe e2e' }).click();
-    return guest.getByRole('button', { name: /E2E flat white/ });
+    return guest.getByRole('button', { name: /^E2E flat white/ });
   };
   try {
     await expect(await guestDrink()).toBeEnabled();
@@ -92,7 +92,7 @@ test('a recipe written on screen; the drink follows its milk on guest and staff 
     await expect(out).toBeDisabled();
     await expect(out).toContainText('Unavailable right now');
     await page.getByRole('tab', { name: 'Items' }).click();
-    const staffRow = page.getByRole('row', { name: /E2E flat white/ });
+    const staffRow = page.getByRole('row', { name: /^E2E flat white/ });
     await expect(staffRow).toContainText('Out of stock');
     await expectAccessible(guest, 'guest menu with an unavailable drink');
 

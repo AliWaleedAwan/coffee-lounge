@@ -8,9 +8,9 @@ Each sheet fits on one printed page. Names in **bold** are what you see on scree
 
 **Start:** open the shop address; tap your name on **Who is using this device?** and type your PIN. Tap **Switch user** when you hand the device over; it locks itself when idle.
 
-1. **Floor**: your tables. A table with a guest order waiting shows it; tap the table to open it.
+1. **Floor**: the tables. Tap a location to see only its tables. **Edit** changes the location or the number of guests; **Close table** closes a table with nothing on its bill.
 2. **Approvals**: orders guests sent from their phones. Check the table, then accept. Rejecting needs a reason (for example "Item just ran out").
-3. Ordering for a guest: open the table → **Add item** → choose size and options → **Send to kitchen**.
+3. Ordering for a guest: **Take order** at a free table (it opens by itself), or **Orders** at an occupied one → choose the items → **Send to kitchen**.
 4. **Pickup**: when you take a drink or dish from the counter to the table, tap **Picked up …** on it. Tapped by mistake: **Undo** within a few seconds.
 5. Cancel or void a line: on the line, give the reason; "Was it already made?" decides if the stock is used. A void after pickup needs a manager.
 6. The guest asks for the bill: **Request bill**. The cashier takes payment.

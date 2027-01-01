@@ -1,11 +1,12 @@
 /** Password login on a registered device (API.md §4). */
+import { clearDismissed } from '../connection/Dismiss.tsx';
 import { savedBranding } from '../branding/brand.ts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, messageOf } from '../api/client.ts';
 import { Field } from '../components/Field.tsx';
-import { recentUsers, startSession, type Me } from '../auth/session.ts';
+import { signInPath, startSession, type Me } from '../auth/session.ts';
 
 export function returnPath(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from;
@@ -21,6 +22,7 @@ export function LoginScreen() {
   const login = useMutation({
     mutationFn: () => api<Me>('/auth/login', { method: 'POST', body: { username, password } }),
     onSuccess: (me) => {
+      clearDismissed();
       startSession(client, me);
       void navigate(returnPath(location.state), { replace: true });
     },
@@ -70,9 +72,9 @@ export function LoginScreen() {
             {login.isPending ? 'Logging in…' : 'Log in'}
           </button>
         </form>
-        {recentUsers().length > 0 ? (
+        {signInPath() === '/pin' ? (
           <Link to="/pin" state={location.state as unknown}>
-            Switch user with a PIN instead
+            Choose your name instead
           </Link>
         ) : null}
       </div>

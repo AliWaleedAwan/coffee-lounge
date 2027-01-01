@@ -18,6 +18,7 @@ import { useSignedIn } from '../Shell.tsx';
 import { ApprovalFields, approvalReady, noApproval } from './Approval.tsx';
 import { useShift, useShifts, type Shift, type ShiftDetail } from './counter-api.ts';
 import { approve, useCommand } from './useCommand.ts';
+import { clockFormat } from '../../branding/clock.ts';
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 
@@ -88,11 +89,7 @@ function Figures({ shift }: { shift: ShiftDetail }) {
     <section className="card stack" aria-labelledby="figures">
       <h2 id="figures">
         {shift.till} · {shift.cashier} · since{' '}
-        {new Date(shift.openedAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-        })}
+        {clockFormat({ hour: '2-digit', minute: '2-digit' }).format(new Date(shift.openedAt))}
       </h2>
       <dl className="totals">
         <dt>Opening float</dt>
@@ -101,6 +98,8 @@ function Figures({ shift }: { shift: ShiftDetail }) {
         <dd>{rupees(shift.cashSales)}</dd>
         <dt>Cash refunds</dt>
         <dd>− {rupees(shift.cashRefunds)}</dd>
+        <dt>Cash tips (for the staff)</dt>
+        <dd>{rupees(shift.tips.cash)}</dd>
         <dt>Paid in</dt>
         <dd>{rupees(shift.paidIn)}</dd>
         <dt>Paid out</dt>
@@ -118,6 +117,8 @@ function Figures({ shift }: { shift: ShiftDetail }) {
         <dd>{rupees(shift.transfers.easypaisa)}</dd>
         <dt>Bank transfer</dt>
         <dd>{rupees(shift.transfers.bank)}</dd>
+        <dt>Tips by card or transfer (for the staff)</dt>
+        <dd>{rupees(shift.tips.other)}</dd>
       </dl>
       {shift.movements.length > 0 ? (
         <>

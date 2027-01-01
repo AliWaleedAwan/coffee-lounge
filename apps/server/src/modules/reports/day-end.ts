@@ -42,6 +42,8 @@ export interface DayEnd {
     refunded: string;
     collected: string;
   }[];
+  /** The staff's money, apart from sales and profit (absent in day-ends made before tips). */
+  tips?: string | undefined;
   openBills: { count: number; value: string };
   cod: { rider: string; deliveries: number; amount: string }[];
   shifts: {
@@ -169,6 +171,12 @@ export async function buildDayEnd(db: Queryable, date: string): Promise<DayEnd> 
       GROUP BY kind ORDER BY kind`,
   );
 
+  const { rows: tips } = await db.query<{ amount: string }>(
+    `SELECT COALESCE(sum(t.amount), 0)::text AS amount
+       FROM cl.tips t JOIN cl.payments p ON p.id = t.payment_id WHERE p.business_date = $1::date`,
+    [date],
+  );
+
   return {
     date,
     sales: {
@@ -193,6 +201,7 @@ export async function buildDayEnd(db: Queryable, date: string): Promise<DayEnd> 
       refunded: s(r['refunded']),
       collected: s(r['collected']),
     })),
+    tips: tips[0]?.amount ?? '0',
     openBills: { count: open[0]?.count ?? 0, value: s(open[0]?.value) },
     cod,
     shifts,

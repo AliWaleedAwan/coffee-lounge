@@ -20,6 +20,7 @@ import { withTransaction } from '../../src/platform/db/tx.ts';
 import { race, raceRuns, repeatRace, tally } from '../support/concurrency.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 import { decodeEscPos } from '../support/escpos/decoder.ts';
 
 let fx: IdentityFixture;
@@ -145,6 +146,7 @@ const ctxAt = (now = new Date()) => ({ key: randomUUID(), correlationId: randomU
 beforeAll(async () => {
   fx = await identityFixture({ sessionRole: 'cl_app' });
   staffAuth.user.id = fx.ownerId;
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   await fx.addUser('cash-b', ['cashier']);
   await fx.addUser('cash-c', ['cashier']);
@@ -294,14 +296,31 @@ async function guestRound(v: Visit, entry: EntryPoint): Promise<string> {
 }
 
 describe('payments (P1) and settlement (I4)', () => {
-  it('cash needs the till shift open; one shift at a time', async () => {
+  it('cash with no shift open opens one with an empty drawer (Dec 2026); one shift at a time', async () => {
+    expect((await staff(cashier, 'GET', '/cash-shifts/current')).body).toEqual({ shift: null });
+    const first = await visit([{ variantId: menu.cake, qty: 1 }]);
+    const firstBill = await lock(first);
+    const auto = await pay(first, {
+      lockVersion: firstBill.lockVersion,
+      method: 'cash',
+      amount: '350',
+      tendered: '500',
+    });
+    expect(auto.status, JSON.stringify(auto.body)).toBe(201);
+    const autoShift = (await staff(cashier, 'GET', '/cash-shifts/current')).body['shift'] as Body;
+    expect(autoShift).toMatchObject({ status: 'open', openingFloat: '0.00', cashSales: '350.00' });
+    const closedAuto = await staff(
+      cashier,
+      'POST',
+      `/cash-shifts/${String(autoShift['id'])}/close`,
+      {
+        countedCash: '350',
+      },
+    );
+    expect(closedAuto.status, JSON.stringify(closedAuto.body)).toBe(200);
+
     const v = await visit([{ variantId: menu.cake, qty: 1 }]);
     const { lockVersion } = await lock(v);
-    const refused = await pay(v, { lockVersion, method: 'cash', amount: '350', tendered: '500' });
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({ code: 'NO_OPEN_CASH_SHIFT' });
-    expect((await staff(cashier, 'GET', '/cash-shifts/current')).body).toEqual({ shift: null });
-
     const opened = await staff(cashier, 'POST', '/cash-shifts', { openingFloat: '2000' });
     expect(opened.status).toBe(201);
     expect(

@@ -51,3 +51,10 @@ export async function testOrderLines(
   }
   return ids;
 }
+
+/** The shop asks staff to accept guests' orders first (Settings; off since Jan 2027). */
+export async function staffAcceptGuestOrders(db: Queryable): Promise<void> {
+  await db.query(
+    `UPDATE cl.system_settings SET value = 'true' WHERE key = 'orders.guest_approval'`,
+  );
+}

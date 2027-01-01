@@ -1,6 +1,6 @@
 # Coffee Lounge — UI/UX Design Specification (Phase 1, package 1E)
 
-> Design specification for review R5. **D-30 decided 19 Oct 2026: clickable HTML prototypes produced in this project** (no Figma). Prototype canvas: <https://claude.ai/artifact/S6w3NNiGLC8Vx3L6BJnPPU>; source files: `docs/prototypes/project/`. Concept background: `docs/phase-0/06-ui-ux.md`. This document is the developer-facing spec; the prototypes show it in use.
+> Design specification for review R5. **D-30 decided 19 Oct 2026: clickable HTML prototypes produced in this project** (no Figma). Prototype canvas: <https://claude.ai/artifact/S6w3NNiGLC8Vx3L6BJnPPU>. This document is the developer-facing spec; the prototypes show it in use.
 
 ## 1. Changes since Phase 0 (because of later decisions)
 

@@ -14,7 +14,7 @@
 | # | From → To | Trigger | Who | Guards | Effects |
 |---|---|---|---|---|---|
 | S1 | ∅ → open (dine-in) | First QR scan that submits, or waiter opens table | Guest (table QR) / `orders.create` | Table `active`, no active session (partial unique index) | Create session + invoice (status open). Table shows Occupied. |
-| S2 | ∅ → open (takeaway) | Counter-QR submit, or cashier starts takeaway | Guest (counter QR) / `orders.create` | — | Session without table; guest token bound to this session only |
+| S2 | ∅ → open (takeaway, or service: dine-in without a table) | Counter-QR submit, or cashier starts takeaway or service | Guest (counter QR) / `orders.create` | — | Session without table; guest token bound to this session only |
 | S3 | ∅ → open (delivery) | Staff enters delivery order | `orders.create` + `delivery.create` | — | Session + `delivery_orders` (pending_dispatch) |
 | S4 | open → checkout_requested | Guest "Request bill" or staff | Guest of this session / `invoices.read` | Status open | Flag shown to waiter/cashier. New rounds still allowed, flagged `after_bill_request` (PROVISIONAL D-12) |
 | S5 | open / checkout_requested → checkout_locked | Cashier "Prepare bill" (= invoice I2) | `invoices.lock` | No round `pending_approval`; ≥ 1 billable line | See I2 |
@@ -38,12 +38,14 @@ Guest token reset: `sessions.reset_guests` revokes all live tokens of the sessio
 | R6 | pending_approval → expired | Timer: unpaid counter-QR takeaway after 30 min (D-40) | system | Session is takeaway via counter QR; status still pending | Session → cancelled (S8 rules) |
 | T2 | timer | Pending > 3 min (D-36) | system | Status still pending | `escalated_at` set; highlighted to managers + cashiers; cashier scope widens to this round |
 
+**Since Jan 2027 (owner):** while the setting `orders.guest_approval` is off, as it is at first, a guest's order (table QR, counter QR or the shop's `/self-order` screen) takes R2 instead of R1: accepted at once with every guard and effect of R3, `decided_by` empty. R1, R3–R6 and T2 apply to guests' orders while it is on.
+
 **Acceptance scope (D-07), evaluated inside the R3/R4 transaction:**
 
 | Actor role | May accept/reject |
 |---|---|
 | Owner, Manager | Any round |
-| Waiter | Dine-in rounds at tables **currently assigned to them** (`table_assignments`, read under lock) |
+| Waiter | Dine-in rounds at tables **currently assigned to them, or to nobody** (`table_assignments`, read under lock) |
 | Cashier | Takeaway and delivery rounds; dine-in rounds at **unassigned** tables; any round with `escalated_at` set |
 
 Several staff may see the same round. **Exactly one R3/R4 can succeed**: the row lock + `WHERE status='pending_approval'` guard makes later attempts return `ROUND_ALREADY_DECIDED` with who/when.
@@ -58,7 +60,7 @@ Lines have no approval status of their own (they follow their round). After acce
 |---|---|---|---|---|---|
 | L1 | `qty_picked_up += n` | **Picked up** (D-33) | `kitchen.pickup` (waiter, cashier, manager) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | **Consumption** (§8.3). Dine-in with `pickup_marks_served_dine_in`: also `qty_served += n` |
 | L2 | `qty_served += n` | Served / Collected / Dispatched | `orders.serve` | `qty_served + n ≤ qty_picked_up` | None on stock |
-| L3 | `qty_cancelled_unprepared += n` | Cancel, answer **"not made yet"** | `orders.void` (waiter: own assigned tables) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | Release reservations for n units; correction/void ticket; line no longer billable for n |
+| L3 | `qty_cancelled_unprepared += n` | Cancel, answer **"not made yet"** | `orders.void` (waiter: own assigned tables) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | Release reservations for n units; correction/void ticket on the kitchen's screen, nothing printed (owner, Jan 2027); line no longer billable for n |
 | L4 | Cancel, answer **"already made"** | Cancel after kitchen made it but before pickup | `orders.void_prepared` | Same as L3 | **L1 then L5** in one transaction: consume n units, then classify as waste (`prepared_item`) |
 | L5 | `qty_cancelled_prepared += n` | Void picked-up items (spilled, remade, refused) | `orders.void_prepared` | `qty_cancelled_prepared + n ≤ qty_picked_up` (served items may be voided, e.g. spilled or refused) | `wastage_records(prepared_item)` with cost from `order_line_costs`; **no stock credit**; not billable |
 | L6 | Comp | Give free | `discounts.comp` | Invoice not settled | `discount_applications(kind=comp)` = full line value; cost stays in COGS |

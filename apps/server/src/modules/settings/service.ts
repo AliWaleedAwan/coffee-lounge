@@ -3,8 +3,9 @@
  * a rule here; a change is checked, written with the row's version (a stale screen gets
  * 409), audited, and takes effect at once: the services read settings when they use them.
  *
- * The shop's time zone and business-day cutoff are shown but set at installation: moving
- * them would move every business date already written (D-22).
+ * The shop's time zone is shown but set at installation. The business-day start (owner's
+ * request, Dec 2026) the owner may move, but only between days: with no table, bill or cash
+ * shift open. Business dates already written keep their day; only what comes after moves.
  */
 import { brandColourProblem } from '@cl/shared';
 import { z } from 'zod';
@@ -15,25 +16,38 @@ import type { Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
 import { readSetting, shopTimeZone } from '../../platform/settings.ts';
+import { REPORT_FOLDER, tryFolder } from './report-folder.ts';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 08:00');
 const minutes = (max: number) => z.number().int().min(1).max(max);
 
 export const BUSINESS_HOURS = z.object({ opens: time, closes: time }).strict();
 
-/** A short list the owner keeps: one to 30 names, each named once (any case). */
-const nameList = z
-  .array(z.string().trim().min(2, 'at least 2 characters each').max(60))
-  .min(1, 'at least one')
-  .max(30, 'at most 30')
-  .refine(
-    (names) => new Set(names.map((n) => n.toLowerCase())).size === names.length,
-    'each name once',
-  );
+/** A list the owner keeps: at least one name, each named once (any case). */
+const names = (most: number) =>
+  z
+    .array(z.string().trim().min(2, 'at least 2 characters each').max(60))
+    .min(1, 'at least one')
+    .max(most, `at most ${String(most)}`)
+    .refine(
+      (list) => new Set(list.map((n) => n.toLowerCase())).size === list.length,
+      'each name once',
+    );
+const nameList = names(30);
 
 export interface SettingRule {
   label: string;
-  group: 'Orders' | 'Tables' | 'Billing' | 'Stock' | 'Assets' | 'Privacy' | 'Shop';
+  group:
+    | 'Orders'
+    | 'Tables'
+    | 'Delivery'
+    | 'Billing'
+    | 'Stock'
+    | 'Assets'
+    | 'Privacy'
+    | 'Security'
+    | 'Shop'
+    | 'Reports';
   hint: string;
   schema: z.ZodType;
   editable: boolean;
@@ -52,15 +66,38 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
   'shop.business_day_cutoff': {
     label: 'Business day starts at',
     group: 'Shop',
-    hint: 'Set at installation: sales before this time count for the day before (D-22)',
+    hint: 'Sales before this time count for the day before, e.g. 03:00 for a day of 3 am to 3 am. Change it only when no table, bill or cash shift is open',
     schema: time,
-    editable: false,
+    editable: true,
+    financial: true,
   },
   'shop.business_hours': {
     label: 'Guests can order by QR',
     group: 'Shop',
     hint: 'Outside these hours guests can see the menu but not order; staff can always order. The same time twice means always open',
     schema: BUSINESS_HOURS,
+    editable: true,
+  },
+  // Owner's requests (Jan 2027): numbers without a date, no approval, the old till's slips.
+  'orders.next_number': {
+    label: 'Order numbers continue from',
+    group: 'Orders',
+    hint: 'The next order gets this number, then one more each time, never starting again. It must be higher than every number used so far, e.g. one more than the old till’s last slip',
+    schema: z.number().int().min(1).max(999_999_999),
+    editable: true,
+  },
+  'orders.guest_approval': {
+    label: 'Staff accept guests’ orders first',
+    group: 'Orders',
+    hint: 'Off: an order from a guest’s phone or the order screen goes straight to the kitchen. On: it waits under Approvals',
+    schema: z.boolean(),
+    editable: true,
+  },
+  'printing.slip_style': {
+    label: 'Letters on the order slips',
+    group: 'Orders',
+    hint: 'Like the old till’s slips, or the printer’s own letters (choose these if a printer cannot print the slips)',
+    schema: z.enum(['picture', 'text']),
     editable: true,
   },
   'orders.price_lock_minutes': {
@@ -103,6 +140,28 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     group: 'Tables',
     hint: 'D-10',
     schema: z.number().int().min(1).max(24),
+    editable: true,
+  },
+  'menu.show_photos': {
+    label: 'Show menu photos to guests and waiters',
+    group: 'Tables',
+    hint: 'Add a photo to an item under Menu. Items without a photo show just their name and price',
+    schema: z.boolean(),
+    editable: true,
+  },
+  'floor.locations': {
+    label: 'Locations (where guests sit)',
+    group: 'Tables',
+    hint: 'One per line, e.g. Lounge. Offered when an order is taken; give each table its location under Floor, Tables & QR codes',
+    schema: nameList,
+    editable: true,
+  },
+  // Owner's request (Jan 2027): the places riders go, chosen on the cashier screen.
+  'delivery.locations': {
+    label: 'Delivery locations',
+    group: 'Delivery',
+    hint: 'One per line, e.g. Gate No. 7. Offered for a delivery on the cashier screen and under Delivery',
+    schema: names(200),
     editable: true,
   },
   'billing.cash_rounding_unit': {
@@ -157,6 +216,54 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: z.number().int().min(1).max(120),
     editable: true,
   },
+  // Owner's request (Dec 2026): AM/PM or 24-hour times on every screen.
+  'display.clock_24h': {
+    label: 'Show times in 24-hour format',
+    group: 'Shop',
+    hint: 'Off: times show as 3:05 pm. On: 15:05',
+    schema: z.boolean(),
+    editable: true,
+  },
+  // Owner's request (Dec 2026): where the day-wise Excel files are kept, on the shop PC.
+  'reports.sale_folder': {
+    label: 'Folder for the sale files',
+    group: 'Reports',
+    hint: 'On the shop PC, e.g. D:\\Coffee Lounge Reports. An existing Items Wise Sale Details.xlsx there is continued. Empty: not used',
+    schema: REPORT_FOLDER,
+    editable: true,
+  },
+  'reports.purchase_folder': {
+    label: 'Folder for the purchase files',
+    group: 'Reports',
+    hint: 'On the shop PC; may be the same folder. An existing Items Wise Purchase Details.xlsx there is continued. Empty: not used',
+    schema: REPORT_FOLDER,
+    editable: true,
+  },
+  // Owner's request (Nov 2026): the owner sets these; 0 is never. Read at every request.
+  'security.logout_counter_minutes': {
+    label: 'Counter PC and stock devices log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
+  'security.logout_manager_minutes': {
+    label: 'Manager devices log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
+  'security.logout_waiter_minutes': {
+    label: 'Waiter phones and tablets log out after',
+    group: 'Security',
+    hint: 'Minutes without a touch. Never: only the 12-hour limit of a login applies',
+    schema: z.number().int().min(0).max(720),
+    editable: true,
+    financial: true,
+  },
 };
 
 export async function listSettings(db: Queryable) {
@@ -166,6 +273,9 @@ export async function listSettings(db: Queryable) {
     version: number;
     updated_at: Date;
   }>('SELECT key, value, version, updated_at FROM cl.system_settings ORDER BY key');
+  const { rows: orders } = await db.query<{ next: number }>(
+    'SELECT (last_value + CASE WHEN is_called THEN 1 ELSE 0 END)::int AS next FROM cl.order_numbers',
+  );
   return {
     items: rows.flatMap((r) => {
       const rule = SETTINGS[r.key];
@@ -173,7 +283,8 @@ export async function listSettings(db: Queryable) {
       return [
         {
           key: r.key,
-          value: r.value,
+          // The number the next order really gets, not the one typed in once.
+          value: r.key === 'orders.next_number' ? (orders[0]?.next ?? r.value) : r.value,
           version: r.version,
           label: rule.label,
           group: rule.group,
@@ -188,6 +299,48 @@ export async function listSettings(db: Queryable) {
   };
 }
 
+/** Moving the start of the day in the middle of one would split it: only between days. */
+async function requireBetweenDays(tx: Tx): Promise<void> {
+  const { rows } = await tx.query<{ sessions: number; shifts: number }>(
+    `SELECT (SELECT count(*)::int FROM cl.dining_sessions
+              WHERE status IN ('open','checkout_requested','checkout_locked')) AS sessions,
+            (SELECT count(*)::int FROM cl.cash_shifts WHERE status = 'open') AS shifts`,
+  );
+  const open = rows[0];
+  if (open && (open.sessions > 0 || open.shifts > 0)) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Close the day first: ${String(open.sessions)} table or takeaway bills and ${String(open.shifts)} cash shifts are open. Then change when the business day starts.`,
+    );
+  }
+}
+
+/**
+ * A number an order has never comes back. Upwards is always fine; downwards only to put a wrong
+ * number right before orders used it. Numbers from before 0046 began with the day and month and
+ * were used again each year, so they do not count.
+ */
+async function continueOrdersFrom(tx: Tx, next: number): Promise<void> {
+  // Waits for the orders being saved, whose numbers nobody can see yet.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext('order_numbers'))`);
+  const { rows } = await tx.query<{ coming: string; highest: string }>(
+    `SELECT (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM cl.order_numbers)::text AS coming,
+            (SELECT COALESCE(max(s.session_no::bigint), 0) FROM cl.dining_sessions s
+              WHERE s.session_no ~ '^[0-9]{1,15}$'
+                AND (s.session_no !~ ('^' || to_char(s.business_date, 'DDMM') || '[0-9]{4}$')
+                     OR EXISTS (SELECT 1 FROM cl.order_rounds r
+                                 WHERE r.session_id = s.id AND r.round_ref = s.session_no)))::text AS highest`,
+  );
+  const highest = Number(rows[0]?.highest ?? 0);
+  if (next < Number(rows[0]?.coming ?? 0) && next <= highest) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Order ${String(highest)} is taken already. Choose a higher number.`,
+    );
+  }
+  await tx.query(`SELECT setval('cl.order_numbers', $1, false)`, [next]);
+}
+
 export async function updateSetting(
   tx: Tx,
   who: Who,
@@ -200,6 +353,7 @@ export async function updateSetting(
   if (rule.financial && !can('settings.financial')) {
     throw new AppError('FORBIDDEN', `${rule.label} is the owner’s to change (settings.financial)`);
   }
+  if (key === 'shop.business_day_cutoff') await requireBetweenDays(tx);
   const parsed = rule.schema.safeParse(input.value);
   if (!parsed.success) {
     throw new AppError(
@@ -207,6 +361,8 @@ export async function updateSetting(
       `${rule.label}: ${parsed.error.issues[0]?.message ?? 'not valid'}`,
     );
   }
+  if (key === 'reports.sale_folder' || key === 'reports.purchase_folder')
+    await tryFolder(String(parsed.data));
   const { rows: before } = await tx.query<{ value: unknown }>(
     'SELECT value FROM cl.system_settings WHERE key = $1 FOR UPDATE',
     [key],
@@ -223,6 +379,8 @@ export async function updateSetting(
       'Someone changed this setting meanwhile. Check it and try again.',
     );
   }
+  // Last: a count that moved stays moved, also when the change is refused.
+  if (key === 'orders.next_number') await continueOrdersFrom(tx, Number(parsed.data));
   await writeAudit(tx, who, {
     action: 'settings.update',
     entityType: 'setting',

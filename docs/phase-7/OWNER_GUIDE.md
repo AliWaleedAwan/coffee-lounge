@@ -33,6 +33,9 @@ For you, the owner, and anyone you make a manager. Staff training sheets are in 
 | Guest ordering hours, thresholds and lists (refund reasons, asset places …) | **Settings** | Owner, manager; financial ones owner only |
 | Receipt layout: your own text above and below the bill (NTN, opening hours, Wi-Fi, a thank-you), sizes, bold, alignment, whether the address and the cashier's name print. The right side shows the receipt exactly as the printer will print it; **Save receipt design**, or **Back to the standard receipt** | **Receipt design** | Owner |
 | Item photos (JPEG or PNG, at most 2 MB, square looks best): guests see them on the QR menu | **Menu & recipes** → **Edit** an item → **Photo** | Whoever edits the menu |
+| Order numbers: the number the next order gets. It can only go up | **Settings** → **Order numbers continue from** | Owner, manager |
+| Whether staff accept guests' orders before the kitchen gets them (off at first) | **Settings** → **Staff accept guests' orders first** | Owner, manager |
+| The order screen without a login: open its address on a tablet or PC in the shop and leave it open | **Floor** → **Tables & QR codes** | Owner, manager |
 | Printers, test print | **Settings** → **Printers** | Owner, manager |
 | The mailbox for scheduled e-mails (I-17) | **Settings** → **E-mail (scheduled reports)**: provider's server, port, your address, an **app password** you create at your provider; **Send a test** | You only |
 | The off-site copy of the backups (I-22) | **Settings** → **Off-site copy of the backups**: endpoint, region, bucket, key ID and secret key; **Test** | You only |
@@ -42,9 +45,10 @@ Passwords and keys you type there are stored encrypted and are never shown again
 ## 5. Reports and e-mails
 
 - **Reports** opens on the overview (today against the same day last week). Every tile and chart opens the report behind it; reports open down to the bills and lines.
-- **Download CSV** / **Download PDF** on any report (needs `reports.export`). On the counter iMac the file goes to Downloads.
+- **Day-wise sale and purchase (Excel)** under Reports: choose the folders once (a folder of its own on the shop PC, such as `D:\Coffee Lounge Reports`; put the old files there first to continue them), then press **Update today** whenever you like. Close the file in Excel before you press.
+- **Download Excel**, **Download PDF** or **Download CSV** on any report (needs `reports.export`). On the counter iMac the file goes to Downloads.
 - **Reports** → **Day-end**: the report of a finished business day (a business day runs 04:00 to 03:59). It is made once at 04:25 and never changes; print it on the receipt printer or download the PDF.
-- **Reports** → **E-mails**: which report goes to whom and when. The suggested start (I-18): the day-end daily at 08:00 to you; sales by day weekly on Monday. Without internet the e-mails wait and go when it is back; the list shows each e-mail's status and **Try again now**.
+- **Reports** → **E-mail reports** (top right): which report goes to whom and when. The suggested start (I-18): the day-end daily at 08:00 to you; sales by day weekly on Monday. Without internet the e-mails wait and go when it is back; the list shows each e-mail's status and **Try again now**.
 
 ## 6. Backups (BACKUP_RECOVERY.md)
 
@@ -60,11 +64,11 @@ What happens by itself:
 
 What you do:
 
-1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). The red banner "Backup drive missing" appears on every device if no drive is in for 5 minutes.
-2. **Check System health** now and then: the backup drive, the last backup, the weekly test restore, the off-site copy.
+1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). No screen warns you about a missing drive any more, so look at System health after each swap.
+2. **Check System health** every week: the backup drive, the last backup, the weekly test restore, the off-site copy.
 3. **Once a year (and before go-live):** the key check, DRILL-4: open last night's backup with the key from your USB key ([CHECKLISTS.md](CHECKLISTS.md)).
 
-A red banner about backups on any device: see RUNBOOKS.md §4.
+If System health shows a problem with the backups: see RUNBOOKS.md §4.
 
 ## 7. Restores: only for disasters
 
@@ -75,8 +79,24 @@ A wrong discount, refund or stock entry is **never** fixed with a restore: corre
 
 ## 8. Upgrades
 
-A new version comes as `CoffeeLounge-Setup-<version>.exe`. Run it outside trading hours, as Administrator. It refuses while bills or the cash shift are open (close them first). It keeps a copy of the current version and of the database first, and if anything fails it puts both back by itself and says **ROLLED BACK** in its log. Nothing ever updates by itself.
+The owner sees **Updates** on **System health**. Coffee Lounge looks for a new version every hour (or at once with **Check now**) and downloads it in the background; **Update now** then installs it. The PC needs internet for that; otherwise run `CoffeeLounge-Setup-<version>.exe` from a USB stick, as Administrator. Either way, update outside trading hours: it refuses while bills or the cash shift are open, and if anything fails it puts the previous version and data back by itself. Once an update has succeeded the old version is removed; only the newest copy of the database from just before it is kept. An update needs 4 GB free (a first install 10 GB). Nothing ever updates until the owner says so.
 
+Housekeeping is automatic: logs are kept 30 days and never more than 200 MB, and with the backup drive away the change log waiting for it is capped at 1 GB (a full backup is made as soon as the drive is back). Every screen warns when the disk is almost full.
+
+## 8b. Bringing in the old POS
+
+Once, when moving over (or again later: only what is new is added).
+
+1. On a PC with Microsoft Access, from the project folder:
+   `powershell -ExecutionPolicy Bypass -File scripts\old-pos\export-old-pos.ps1 -Database <path to database.accdb>`.
+   It reads the database without changing it, never its logins or passwords, and writes `.local\old-pos\old-pos.json.gz`.
+2. Copy that file to the counter PC. It holds customers' names and mobile numbers: use your own USB stick and delete it afterwards.
+3. On the counter PC, as the owner: **Inventory → Import → Old POS**, choose the file, **Preview**, then **Import**.
+
+What comes in:
+- **Menu:** every named, priced product. Real barcodes (8 digits or more) become products sold by scanning; the old till's key numbers (1, 2, 3...) are dropped. One name at several prices becomes one item with a size per price. Products without a name or price are listed and left out. Out-of-stock products come in off sale.
+- **Customers** (**Customers** in the menu): one per mobile number, with the newest name and location. Typing a known mobile on a new delivery fills in the name and address.
+- **Old sales** (**Old POS sales**): every paid bill, as history by day and best seller. They are kept apart from Coffee Lounge's own reports, cash and stock, and cannot be changed.
 ## 9. Audit log
 
 **Audit log**: who did what, on which device, before and after, with the reason and who approved. Filter by person, record or date. It cannot be changed or deleted by anyone.

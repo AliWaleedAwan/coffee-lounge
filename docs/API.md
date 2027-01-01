@@ -67,13 +67,15 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Purpose | SM | Notes |
 |---|---|---|---|
-| `GET /entry/{qrToken}` | Resolve QR, set entry cookie (+ guest token if joining) | — | Returns entry kind, table label, `branding` (shop name, brand colour), `hours` (guests order by QR within `shop.business_hours`; `orderingOpen` false outside them), joined session summary. Outside the hours `POST /rounds` answers `400` with when ordering opens |
+| `GET /entry/{qrToken}` | Resolve QR, set entry cookie (+ guest token if joining) | — | Returns entry kind, table label, `branding` (shop name, brand colour), `hours` (guests order by QR within `shop.business_hours`; `orderingOpen` false outside them), joined session summary, `staffApprove` (whether staff accept the order first). Outside the hours `POST /rounds` answers `400` with when ordering opens |
 | `GET /menu` | Menu for this entry's order type with live availability | — | Unavailable items included with `available: false` and reason |
-| `POST /rounds` **[I]** | Submit a round (pending approval) | S1/S2 + R1 | Optional `customerName` (counter QR: kept when the order opens the phone's takeaway session). Each phone's first order from the counter QR opens a session of its own (AT-75). A phone holding a token for another visit drops it when it scans a different code |
+| `POST /rounds` **[I]** | Submit a round: accepted at once, or pending approval while `orders.guest_approval` is on. Too little stock: `422 INSUFFICIENT_STOCK` with `lineNos` (counted from 1), never the ingredient | S1/S2 + R1/R2 | Optional `customerName` (counter QR: kept when the order opens the phone's takeaway session). Each phone's first order from the counter QR opens a session of its own (AT-75). A phone holding a token for another visit drops it when it scans a different code |
 | `POST /rounds/{roundId}/withdraw` **[I]** | Withdraw own pending round | R5 | Only the submitting guest |
 | `GET /session` | Rounds, line statuses, total for this session | — | Table QR: all rounds of the table (PROVISIONAL D-09). Counter QR: own order. `session` also gives `billRequested`, `payBy` (counter QR: pay before this or the order cancels, D-40), `invoiceNo` once paid and `readOnly` |
 | `POST /session/bill-request` **[I]** | Ask for the bill | S4 | Table QR only (counter QR: `400`, paid at the counter); asking again is harmless; a prepared bill: `409 STALE_STATE` |
 | `GET /events` | SSE stream for this session | — | §7: `session:<own>` and `menu` only; a phone that has only scanned hears `menu`. Ends with `visit_ended` when the visit closes or staff reset the phones |
+| `GET /self-order` | The shop's own order screen: `branding`, `hours`, `locations` and the takeaway menu | — | Public: no code, cookie or login |
+| `POST /self-order/rounds` **[I]** | Place an order there | S2 + R1/R2 | `{customerName, customerPhone, lines, location}`: both details are needed, the phone as 11 digits starting with 03; `location` one of the shop's, or null to take away. Opens a takeaway session of its own and answers `{orderNo, total, waiting}`. Sets no cookie, so nothing is left for the next person. Limited per address like `POST /rounds` |
 
 **Guest rounds (step 3.4):** `POST /rounds` uses the phone's guest token, or for its first order the entry cookie, whose table session it opens or joins (S1, CT-03); the guest token cookie is set only when the order is saved. `GET /session` returns the session with every round of the table (`mine` marks this phone's, D-09) and the accepted total. Limits: 60 requests a minute and 10 submissions a minute per phone address (each phone has its own address on the shop Wi-Fi), and at most 3 rounds waiting per session (`429 RATE_LIMITED`, AT-125). The customer listener also serves the guest app (`guest.html`) at `/t/<token>` and `/order`.
 
@@ -87,13 +89,17 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 |---|---|---|
 | `POST /devices/register` | one-time code | Register device |
 | `POST /devices/registration-codes` | `devices.manage` | Create a one-time code (10 min) |
+| `GET /devices/addresses` | `devices.manage` | The addresses for phones on the shop Wi-Fi, worked out now: `{order, staff}`; null while the PC has no network address |
 | `GET /devices`, `POST /devices/{id}/revoke` | `devices.manage` | List / revoke (immediately ends its sessions) |
 | `POST /auth/login`, `POST /auth/pin-switch`, `POST /auth/logout` | — | Sessions |
 | `GET /auth/me` | — | User, effective permissions + scopes, device |
 | `POST /auth/step-up` | approver's permission | One-use approval token |
-| `GET /users`, `POST /users`, `POST /users/{id}/status` | `users.manage` | People with roles, status and whether a PIN is set; add a person (temporary password, optional PIN, roles; only an owner adds an owner); disable or enable (the last active owner stays, AT-39) |
+| `GET /users`, `POST /users`, `POST /users/{id}/status` | `users.manage` | People with roles, status and whether a PIN is set; add a person (temporary password, optional PIN, roles; only an owner adds an owner); disable or enable (the last active owner stays, AT-39). Only an owner sees the owner: for anyone else the owner is not in the list and their id answers `404` |
+| `GET /auth/waiters` | registered device | Waiter devices only: the active waiters' names and how each comes in (`open` one tap, `pin`, `ask` a manager for a PIN first). Other devices get `{available: false}` |
+| `POST /auth/waiter-login` | registered waiter device | `{username, pin?}`: a waiter starts without a password (owner, Dec 2026). No PIN only for someone who is a waiter and nothing more |
+| `PUT /users/{id}/pin` | `users.manage` | `{pin: "4–6 digits" \| null}`: gives a PIN or takes it away; the limits of `/credentials` apply; their sessions end |
 | `POST /users/{id}/credentials` | `users.manage` | `{password, pin?}`: a forgotten password or PIN (step 5.5). The person must change the password at the next login; their sessions end; not for yourself (use the account page); an owner only by an owner. Audited `user.credentials_reset` (no secrets) |
-| `GET /access/catalog` | `users.manage` | Every permission (module, description, scope kind, 🔒) and every role with its grants and its RBAC.md policies (○ grantable, ✕ forbidden) |
+| `GET /access/catalog` | `users.manage` | Every permission (module, description, scope kind, 🔒) and every role with its grants and its RBAC.md policies (○ grantable, ✕ forbidden); the owner role only for an owner |
 | `GET /users/{id}/effective-permissions` | `users.manage` | What the person may do and where each permission comes from (`role:<key>`, `override:grant`), with scopes (AT-38) |
 | `GET /users/{id}/permission-overrides` | `users.manage` | The person's overrides with effect, reason and who set them |
 | `PUT /users/{id}/permission-overrides/{key}`, `DELETE …?reason=` | `roles.manage` 🔒 | `{effect: grant \| deny, reason}`; deny wins over any role; protected permissions stay the owner's |
@@ -109,6 +115,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `DELETE /tables/{tableId}/assignment` | `tables.assign` | — | End assignment (table becomes unassigned → cashier queue) |
 | `POST /tables/{tableId}/sessions` **[I]** | `orders.create` | S1 | Open dine-in session (guest count optional) |
 | `POST /sessions/takeaway` **[I]** | `orders.create` | S2 | Counter takeaway session (optional `customerName`); its rounds go straight to the kitchen (R2) and it is billed at the counter like a table |
+| `POST /sessions/service` **[I]** | `orders.create` | S2 | Service at the till: a dine-in order without a table (optional `location`, one of the shop's). Otherwise as a counter takeaway |
 | `POST /sessions/delivery` **[I]** | `delivery.create` | S3 | `{channel, paymentMode, customerName?, customerPhone?, customerEmail?, address?, landmark?, notes?}` → `{deliveryId, sessionId}`; items are added as staff rounds (`POST /sessions/{id}/rounds`, refused for items not offered for delivery, AT-114) |
 | `GET /sessions?status=active&type=` | `orders.read_all` (waiter: own tables) | — | Open sessions list |
 | `GET /sessions/{sessionId}` | as above | — | Full session: rounds, lines, counters, live bill summary, delivery |
@@ -116,7 +123,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /sessions/{sessionId}/reset-guests` | `sessions.reset_guests` | — | Revoke guest phones |
 | `POST /sessions/{sessionId}/bill-request` **[I]** | `invoices.read` | S4 | Waiter records that the table asked for the bill |
 | `POST /sessions/{sessionId}/cancel` **[I]** | `orders.void` | S8 | Close a session with nothing billable |
-| `GET /tables` | `tables.manage` | — | Tables for management (version, availability, when the QR card was printed) and the active entry points. Never returns QR tokens |
+| `GET /tables` | `tables.manage` | — | Tables for management (version, availability, when the QR card was printed) and the active entry points; `selfOrderUrl` is the address of the order screen. Never returns QR tokens |
 | `POST /tables`, `PATCH /tables/{tableId}`, `POST /tables/{tableId}/archive` | `tables.manage` | — | Standard pattern (`expectedVersion`). Blocking, maintenance or archiving a table with an active session → `409 TABLE_OCCUPIED` |
 | `POST /qr-entry-points/generate` | `tables.manage` | — | `{tableIds, counter}` → new codes with their link `http://<shop address>:8080/t/<token>` for the print sheet. Shown **once**: only the hash is stored, and each new code retires the one printed before. The address comes from `GUEST_BASE_URL`, else this PC's LAN address |
 | `GET /assignable-staff` | `tables.assign` | — | Active waiters, for the assignment picker |
@@ -125,7 +132,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Permission | SM | Purpose |
 |---|---|---|---|
-| `POST /sessions/{sessionId}/rounds` **[I]** | `orders.create` | R2 | Staff round: **accepted on submit**, reserves stock, prints ticket. Short stock → `422 INSUFFICIENT_STOCK`, nothing saved |
+| `POST /sessions/{sessionId}/rounds` **[I]** | `orders.create` | R2 | Staff round: **accepted on submit**, reserves stock, prints ticket. `printSlips: false` (Complete at the till) keeps the order off paper: the kitchen sees it on its screen and only the bill prints. Short stock → `422 INSUFFICIENT_STOCK`, nothing saved |
 | `GET /approvals` | `orders.accept` | — | Pending rounds **in the caller's acceptance scope** (+ escalated), oldest first, with advisory stock check |
 | `POST /rounds/{roundId}/accept` **[I]** | `orders.accept` (scoped) | R3 | Atomic accept. Losers get `409 ROUND_ALREADY_DECIDED` |
 | `POST /rounds/{roundId}/reject` **[I]** | `orders.accept` (scoped) | R4 | Reason required (shown to guest) |
@@ -135,6 +142,11 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /tickets/{ticketId}/pickup` **[I]** | `kitchen.pickup` | L1 × n | Pick up all remaining quantities on a ticket |
 | `GET /sessions/{sessionId}` | `tables.read` | — | Session with every round, its lines and states, and the accepted total |
 | `GET /pickup` | `kitchen.pickup` | — | Open kitchen tickets with units still to pick up, oldest first; `uncollected` after `orders.uncollected_alert_minutes` |
+| `POST /tickets/{ticketId}/start`, `POST /tickets/{ticketId}/ready` | `kitchen.pickup` | — | The kitchen starts a ticket, or says it is ready; the waiter, the till and the guest see it at once (`ticket.started`, `ticket.ready`) |
+| `GET /delivery-locations` | `delivery.create` | — | Where the riders go (`delivery.locations` in Settings) |
+| `GET /locations` | `tables.read` | — | The shop's locations (`floor.locations` in Settings) |
+| `PUT /sessions/{id}/guests` | `orders.create` | — | `{guestCount}` 1 to 50: corrects how many guests sit there |
+| `PUT /sessions/{id}/location` | `orders.create` | — | `{location}`: where this visit is served; otherwise its table's `area` |
 | `GET /tickets/{ticketId}` | `kitchen.read` | — | A ticket as the kitchen sees it: where, items, size, choices, notes. **No price, payment or guest field exists in it** (AT-99) |
 | `POST /lines/{lineId}/serve` **[I]** | `orders.serve` | L2 | `{qty}` served or collected |
 | `POST /lines/{lineId}/cancel` **[I]** | `orders.void` (waiter: own tables) | L3 / L4 | `{qty, made, reason, stepUpId?}`. `made: false` releases the stock; `made: true` consumes it and records prepared-item waste, and needs `orders.void_prepared` or a step-up approval `line.void_prepared`. A correction (or void) ticket follows |
@@ -142,7 +154,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 **Pickup as built (step 3.5).** `qty` must not exceed what is open (`409 QTY_EXCEEDS_REMAINING`). Dine-in pickup also counts as served (`orders.pickup_marks_served_dine_in`). Cancel and void are refused once the bill is being prepared (`SESSION_LOCKED_FOR_CHECKOUT`) or the visit is closed; pickup is not. The staff app holds a Picked up tap for 5 seconds with Undo and sends nothing if undone or offline (UI_UX.md R5-3).
 
-**Rounds as built (step 3.4).** Body `{lines: [{variantId, qty 1–20, modifierOptionIds (repeat an id to pick it twice), notes?, quotedUnitPrice?}]}`, at most 30 lines. Prices are computed on the server: size price − the best promotion (D-14) + choices. `quotedUnitPrice` is what the client showed for one unit; if it differs the round is refused with `409 STALE_STATE` and the current `lines[].unitPrice`. Notes keep 120 characters after control characters become spaces (AT-124). At acceptance the promotion chosen at submission applies to the charged price; the price lock (D-08) compares the size price. A staff round that cannot be made answers `422 INSUFFICIENT_STOCK` with `shortages[]` (`itemId`, `name`, `needed`, `available`, `lineNos`) and saves nothing (AT-26). An accept by someone outside the acceptance scope is `403 NOT_IN_ACCEPTANCE_SCOPE` even after the round was decided (AT-48); otherwise later decisions get `409 ROUND_ALREADY_DECIDED` with `status`, `decidedBy`, `decidedAt` (a guest withdrawing is told only the status).
+**Rounds as built (step 3.4).** Body `{lines: [{variantId, qty 1–999 (guests 1–20), modifierOptionIds (repeat an id to pick it twice), notes?, quotedUnitPrice?}]}`, at most 100 lines (guests 30). Prices are computed on the server: size price − the best promotion (D-14) + choices. `quotedUnitPrice` is what the client showed for one unit; if it differs the round is refused with `409 STALE_STATE` and the current `lines[].unitPrice`. Notes keep 120 characters after control characters become spaces (AT-124). At acceptance the promotion chosen at submission applies to the charged price; the price lock (D-08) compares the size price. A staff round that cannot be made answers `422 INSUFFICIENT_STOCK` with `shortages[]` (`itemId`, `name`, `needed`, `available`, `lineNos`) and saves nothing (AT-26). An accept by someone outside the acceptance scope is `403 NOT_IN_ACCEPTANCE_SCOPE` even after the round was decided (AT-48); otherwise later decisions get `409 ROUND_ALREADY_DECIDED` with `status`, `decidedBy`, `decidedAt` (a guest withdrawing is told only the status).
 | `POST /lines/{lineId}/serve` **[I]** | `orders.serve` | L2 | Served / collected |
 | `POST /lines/{lineId}/cancel` **[I]** | `orders.void` / `orders.void_prepared` | L3/L4 | `qty`, `alreadyMade` (required yes/no), `reason`; step-up if `alreadyMade` and caller lacks `orders.void_prepared` |
 | `POST /lines/{lineId}/void-prepared` **[I]** | `orders.void_prepared` | L5 | Spilled/refused after pickup; reason |
@@ -160,7 +172,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /invoices/{invoiceId}/discounts` **[I]** | `discounts.apply` | — | `{orderLineId \| null, kind: percent \| fixed, value, reason}`; above the caller's limit (all discounts on the same target counted together) `STEP_UP_REQUIRED`, then `stepUpId` (`discount.over_limit`); `DISCOUNT_OVER_LIMIT` if the approver's own limit is lower (D-14). On a locked bill the figures and `lockVersion` are worked out again; refused once part is paid |
 | `POST /invoices/{invoiceId}/comps` **[I]** | `discounts.comp` | L6 | `{orderLineId, reason}`: the item is free, its cost still counts (D-21). A separate path so each has one permission |
 | `POST /discounts/{discountId}/void` **[I]** | `discounts.apply` (a comp also `discounts.comp`) | — | Before settlement only, with a reason |
-| `POST /invoices/{invoiceId}/payments` **[I]** | `payments.collect` | P1 (+I4) | `{lockVersion, method, amount, tendered?, provider?, reference?, confirmed?}`: cash (`tendered`, change worked out; needs the open shift) / card (`reference` = approval code, optional) / transfer (`provider`, `reference`, `confirmed: true`; `confirmed_by` = caller). A reference that looks like a card number is refused. The Idempotency-Key is stored as the payment's key. Returns `settled`, `invoiceNo`, `change`, `receiptQueued` |
+| `POST /invoices/{invoiceId}/payments` **[I]** | `payments.collect` | P1 (+I4) | `{lockVersion, method, amount, tip?, tendered?, provider?, reference?, confirmed?}`: cash (`tendered`, change worked out; needs the open shift) / card (`reference` = approval code, optional) / transfer (`provider`, `reference`, `confirmed: true`; `confirmed_by` = caller). A reference that looks like a card number is refused. `tip` is for the staff, by the same method and on top of `amount` (D-28); cash received must cover both. The Idempotency-Key is stored as the payment's key. Returns `settled`, `invoiceNo`, `change`, `receiptQueued` |
 | `POST /invoices/{invoiceId}/receipt/reprint` **[I]** | `receipts.reprint` | — | Labelled reprint |
 | `GET /refunds/bills?q=&date=` | `payments.refund_request` | — | Settled bills to refund from (step 5.2), newest first (50): by invoice or order number, table or guest name, or business date; with `total` and `refunded` |
 | `GET /invoices/{invoiceId}/refunds` | `payments.refund_request` | — | The bill for refunding: `invoice` (paid, refunded, business date, where), `lines` (qty, net, `refundedQty`, `refundedAmount`), `payments` (as taken and as corrected: `method`, `provider`, `reference`, `refunded`, `refundable`, `inOpenShift`), `refunds` and corrections with requester and approver, `refundDue` of a cancelled prepaid delivery; `reasons` the owner offers (`refunds.reasons`, step 5.6) |
@@ -178,7 +190,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Permission | SM | Purpose |
 |---|---|---|---|
-| `GET /deliveries` | `delivery.create` | — | Board: pending dispatch / out / failed and the last 12 hours' finished ones, phones masked (AT-123), items still to pick up, total and due once the bill is prepared, and what each rider is carrying (`outstanding`) |
+| `GET /deliveries` | `delivery.create` | — | Board: pending dispatch / out / failed and the last 12 hours' finished ones (a delivery paid at the till and never sent out leaves after 12 hours too), phones masked (AT-123), items still to pick up, total and due once the bill is prepared, and what each rider is carrying (`outstanding`) |
 | `GET /deliveries/{deliveryId}` | `delivery.create` | — | One delivery with the customer's details in full |
 | `POST /deliveries/{deliveryId}/dispatch` **[I]** | `delivery.dispatch` | D1 | `{riderId}`; every item picked up; prepaid must be settled, COD/card bills are prepared (locked) here (AT-89); prints the rider's slip (address, `CASH/CARD TO COLLECT`) on the receipt printer |
 | `POST /deliveries/{deliveryId}/return` **[I]** | `delivery.record_return` | D2/D3 | `{outcome: 'delivered', method?, reference?, deliveredAt?}`: an unpaid bill is paid in full with `collected_by_rider_id`, cash into the open shift (AT-54, AT-60); or `{outcome: 'failed', reason}`, raising a `failed_delivery` alert |
@@ -201,6 +213,12 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /modifier-groups/{groupId}/options` | `menu.manage` | Adds a choice to a group |
 | `GET /printers/status` | `kitchen.read` | Per active printer: `ok`, `retrying` or `needs_attention`, open and uncertain job counts, the last error; `kitchenPrinterMissing` (feeds the printer banner) |
 | `GET /printers`, `POST /printers`, `PATCH /printers/{id}` | `printers.manage` | Printers (`spooler` with the Windows queue name, or `tcp` with `host:port`), 80 or 58 mm, with the stations and their printer |
+| `GET /printers/detect` | `printers.manage` | The Windows print queues the counter PC finds, `{supported, queues: [{name, driver, port}], problem?}` (step 8.6) |
+| `GET /system/update`, `POST /system/update`, `POST /system/update/check` | `system.update` | Version, any new version, and the updater's state; ask the updater to install it (it verifies the signature itself) |
+| `POST /imports/old-pos/preview`, `POST /imports/old-pos/apply` | `settings.manage` | The old POS's export (gzip or JSON, as sent): products, customers and sales history. Preview runs the import and undoes it; apply is safe to repeat |
+| `GET /customers?q=`, `GET /customers/lookup?mobile=` | `delivery.create` | Customers known from the old POS: search by name or number; the one behind a mobile, for the delivery form |
+| `GET /reports/old-pos?from=&to=` | `reports.sales` | The old POS's paid bills by shop day and its best sellers; history only |
+| `GET /drawer`, `POST /printers/{id}/drawer/open` | `drawer.open` | The till printer with a drawer switched on, or null; send the pulse now, never queued, audited (step 8.7). `PATCH /printers/{id}` takes `drawerEnabled`, `drawerOnCash` |
 | `PUT /stations/{stationId}/printer` | `printers.manage` | `{printerId \| null}`: where kitchen tickets print |
 | `PUT /tills/{tillId}/printer` | `printers.manage` | `{printerId \| null}`: where receipts print (step 3.7); `GET /printers` lists the tills |
 | `POST /printers/{id}/test` | `printers.manage` | Queue a test page (W-4) |
@@ -209,7 +227,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /print-jobs/{jobId}/resolve-uncertain` | `kitchen.reprint` | `printed` (mark sent) or `reprint` (new labelled copy) |
 | `POST /tickets/{ticketId}/reprint` | `kitchen.reprint` | K5: a new copy labelled `REPRINT #n` |
 | `GET /system/health` | `system.health` | Services, DB, worker heartbeat, printer, backups (drive and free space, last dump and its error, WAL archiving, the problem in words; step 7.1), disk, internet (§5.8) |
-| `GET /system/backup-status` | session | Step 7.1 (AT-80): `{problem, message, since}` for the banner on every device; `problem` is `drive_missing` (5 minutes without the drive), `archive_failing`, `dump_failed`, `restore_test_failed` (step 7.2), `dump_overdue` (no dump for 26 hours) or null; always null where backups are not set up |
+| `GET /system/backup-status` | session | Step 7.1 (AT-80): `{problem, message, since}` (no longer shown over the screens, owner's request Jan 2027; System health shows the same); `problem` is `drive_missing` (5 minutes without the drive), `archive_failing`, `dump_failed`, `restore_test_failed` (step 7.2), `dump_overdue` (no dump for 26 hours) or null; always null where backups are not set up |
 | `GET /branding` | any signed-in staff | `{shopName, primary}` for every screen's header and buttons (step 3.12) |
 | `GET /settings` | `settings.manage` | Every owner setting with its value, `version`, label, group, hint and whether it can be changed here (time zone and business-day cutoff are set at installation), and the branding with its `version` |
 | `PATCH /settings/{key}` | `settings.manage` | `{value, expectedVersion}`; checked against the setting's rule, audited (`settings.update` with before and after), effective at once (AT-130). Money and control settings (cash rounding, stock-count approval thresholds; `financial: true` in the list) also need the owner-only `settings.financial` (`403`, RBAC review F-4). List settings (`refunds.reasons`, `assets.categories`, `assets.locations`, step 5.6) take 1–30 names, each once |
@@ -323,6 +341,18 @@ What the shop pays that is not stock (FINANCE_REPORTING.md §3: ingredients are 
 | `PUT /expenses/{id}/attachment` | `expenses.manage` | The bill itself as the body, `Content-Type` `image/jpeg`, `image/png` or `application/pdf`, at most 5 MB; its real type is read from its first bytes (`400` otherwise). Kept under `FILES_DIR` (P5-3), the database holds path, type, size and SHA-256; a replaced file stays on disk and both are in the audit. Only while recorded (`409` once voided) |
 | `GET /expenses/{id}/attachment` | `expenses.read` | The file with its type, `X-Content-Type-Options: nosniff`, a sandboxing CSP and `no-store`; `404` when none, missing on disk or not matching its SHA-256 |
 
+### 5.11a Demo (only where a demo is loaded; docs/phase-8/DEMO.md)
+
+`GET /demo` (device) `{active, people}`. `POST /demo/switch` (device) `{username}`, made-up people only. `POST /demo/wipe` (owner) `{confirm: "DELETE"}`, once. Customer: `GET /demo/tables`. Elsewhere: 404, or an empty list. Assets also gain `POST /assets/categories` `{add?, remove?}` (`assets.manage`).
+
+### 5.11b New product (Phase 8 step 8.1)
+
+`POST /products` [I] (`inventory.items_manage`): `{barcode, name, categoryId, sku?, baseUom?, price?, lowThreshold?, trackExpiry?, opening?: {qty, unitCost, expiryDate?}}`. One transaction: inventory item, barcode, menu item with one size, one-to-one recipe, and stock tracking on if `opening` is given. Without `opening` the recipe stays a draft, to activate on Menu → Recipes after stock is received. Without `price`, or without `menu.price_change`, the menu item is saved not on sale (P8-3). `opening` needs `inventory.opening_balance` or `inventory.receive`. A code already in use: 409 `BARCODE_IN_USE`.
+
+Step 8.2: `GET /products/by-item/{id}` (`inventory.read`) `{soldAs}`. `POST /products/by-item/{id}/price` (`menu.price_change`) `{price, reason}`, which also puts it on sale. `POST /inventory/lots/{id}/expiry` (`inventory.items_manage`) `{expiryDate, reason}`, audited.
+
+Step 8.3: `GET /products/sell-scan?code=` (`orders.create`) `{variantId, problem}`.
+
 ### 5.12 Asset register (Phase 5 step 5.4)
 
 What the shop owns (D-31): the row is the asset as it is now, and every change is an event in its history (AT-106, AT-23). Disposal is a status, never a delete. No depreciation (D-19).
@@ -372,12 +402,16 @@ Every report is one definition shared by the screen and, from step 6.5, the CSV 
 | `GET /reports/stock-on-hand?stockCategory=` | `reports.inventory` | Each active stock item now: on hand, held for accepted orders, available, status (Low, Out of stock, Not counted yet); unit cost and value with `inventory.cost_view`, whose total equals Σ inventory balances. The period is ignored (stock is as it stands) |
 | `GET /reports/stock-counts?from=&to=` | `reports.inventory` | Posted stock counts: date, count, scope, counted by, approved by, lines, lines that differed; variance value (shortage positive) with `inventory.cost_view` |
 | `GET /reports/purchases?from=&to=&supplierId=` | `reports.inventory` | Purchase receipts: date, receipt, supplier, lines, posted or reversed, paid how (or on credit), receipts counted; cost with `inventory.cost_view` (a reversed receipt is listed and counts for nothing) |
+| `GET /reports/purchases-by-day?…`, `/purchases-by-category?…`, `/purchases-by-item?…` | `reports.inventory` | Posted receipts of the period by business date, stock category or stock item (`stockCategory`, `inventoryItemId`, `supplierId`); cost with `inventory.cost_view` |
 | `GET /reports/staff-activity?from=&to=&staffId=` | `reports.staff` | Per person: bills settled and their total, payments taken, orders accepted, discounts and comps given, refunds asked and approved, waste recorded. Taken adds up to the payment mix |
 | `GET /reports/audit-log?from=&to=&staffId=&entityType=` | `audit.read` | The audit log as a report (shop clock): who, device, action, record, reason, approved by; at most 20,000 events. Before/after values stay on the Audit log page; CSV with the 6.5 exports |
 | `GET /reports/staff` | `reports.sales` | Names for the "settled by", "person" and "who" filters (the filter is not offered to someone without `reports.sales`) |
-| `GET /reports/<key>/export?format=csv\|pdf&…filters` | the report's own + `reports.export` | Step 6.5. The report as a file, from the same `runReport` as the screen (AC-RPT-1). CSV: UTF-8 with BOM, one header row, ISO dates, plain decimals, then a Total row; text typed by people that starts like a formula gets a leading `'`. PDF: A4 (landscape over 7 columns), the shop name in the brand colour, the table continued over pages with its header, the totals, and the footer (period and business-day rule, filters by name, each formula, notes, the time it was made, page numbers); Helvetica covers Windows-1252, other characters print as `?`. `Content-Disposition: attachment` with the name `<key>_<from>[_<to>]_<filter>-<name>….csv`. The audit log exports as CSV only, the operating result as PDF only (FINANCE_REPORTING.md §6); others 400. Each export is audited (`report.export`); without `reports.export`, 403 and `access.denied` |
+| `GET /reports/<key>/export?format=xlsx\|pdf\|csv&…filters` | the report's own + `reports.export` | Step 6.5. The report as a file, from the same `runReport` as the screen (AC-RPT-1). CSV: UTF-8 with BOM, one header row, ISO dates, plain decimals, then a Total row; text typed by people that starts like a formula gets a leading `'`. PDF: A4 (landscape over 7 columns), the shop name in the brand colour, the table continued over pages with its header, the totals, and the footer (period and business-day rule, filters by name, each formula, notes, the time it was made, page numbers); Helvetica covers Windows-1252, other characters print as `?`. `Content-Disposition: attachment` with the name `<key>_<from>[_<to>]_<filter>-<name>….csv`. The audit log exports as CSV only, the operating result as PDF only (FINANCE_REPORTING.md §6); others 400. Each export is audited (`report.export`); without `reports.export`, 403 and `access.denied` |
 | `GET /reports/day-end?date=` | `reports.sales` | Step 6.5 (P6-9). The day-end of a completed business date (default yesterday's): `date`, `generatedAt`, `generatedBy` (`worker` at 04:25 or `on_request`), `report` with sales (gross, promotions, manual discounts, comps, refunds, net, rounding, orders, items, average order, collected), by order type, payment mix, bills still open and what is left on them, COD with each rider, the day's cash shifts with variances, voids and waste, top 10 items, alerts open, and with `reports.profit` COGS, coverage, waste and variance cost, gross profit and margin, the recorded operating result. Made once and kept; today or later is 400 |
-| `GET /reports/day-end/export?date=&format=pdf` | `reports.sales` + `reports.export` | The day-end as a PDF (`day-end_<date>.pdf`), costs only with `reports.profit`; audited |
+| `GET /reports/day-end/export?date=&format=pdf\|xlsx` | `reports.sales` + `reports.export` | The day-end as a PDF (`day-end_<date>.pdf`), costs only with `reports.profit`; audited |
+| `GET /reports/month-files` | `reports.export` | The day-wise sale and purchase files the caller may use (also needs `inventory.cost_view`; without it the list is empty): file name, folder, last day written |
+| `POST /reports/month-files/<key>` | `reports.sales` or `reports.inventory`, + `reports.export` (and `inventory.cost_view`) | Writes today's business day in the file, and any unfinished day before it (FINANCE_REPORTING.md §8.1). `<key>`: `category-sale`, `item-sale`, `category-purchase`, `item-purchase`. Pressing again writes the same row again. `{path, sheet, date, written, kept}`; 400 in words when no folder is chosen, the file is open in Excel or the folder is gone. Audited (`report.month_file_update`) |
+| `GET /reports/month-files/<key>/file?format=xlsx\|pdf&month=` | as above | The whole Excel file, or one month (default the latest) as a PDF. Audited (`report.export`) |
 | `POST /reports/day-end/print` `{date?}` | `reports.sales` | The 80 mm day-end on the counter till's receipt printer (sales and cash only; no costs on paper). Each press queues the next copy, labelled as a reprint from copy 2; `{date, jobId, copyNo}`. No receipt printer set: 400. Audited (`report.day_end_print`) |
 
 The sales reports also take `staffId`: bills settled by that person (refunds: asked for by them). `GET /reports` lists each report's other `filters` and marks `drillOnly` reports (bill lines).
@@ -476,6 +510,7 @@ data: {"entity":{"type":"round","id":"812","version":3},"topics":["approvals","s
 | Event | Emitted when | Topics |
 |---|---|---|
 | `round.submitted` | R1/R2 | `approvals`, `session:<id>`, `table:<id>` |
+| `round.placed` | R2 by a guest or a waiter | `approvals`, `session:<id>`, `table:<id>`, `kitchen` |
 | `round.decided` | R3/R4/R5/R6 | `approvals`, `session:<id>`, `table:<id>`, `kitchen` (accepted) |
 | `round.escalated` | T2 | `approvals` |
 | `line.changed` | L1–L6 | `session:<id>`, `kitchen`, `table:<id>` |

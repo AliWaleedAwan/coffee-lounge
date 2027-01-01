@@ -1,3 +1,4 @@
+import { DRAWER_PULSE } from './escpos.ts';
 /**
  * Print jobs (PRINTING_HARDWARE.md §5). A job is created in the business transaction
  * (accepting a round makes its kitchen ticket's job), so it exists exactly when the
@@ -20,17 +21,16 @@ import { publish } from '../../platform/outbox.ts';
 import { readSetting } from '../../platform/settings.ts';
 import {
   renderDayEnd,
-  renderKitchenTicket,
   renderReceipt,
   renderRefundSlip,
   renderShiftReport,
   renderTestPage,
-  type KitchenTicketData,
 } from './documents.ts';
 import { dayEndPrintData } from './day-end-data.ts';
 import { receiptData } from './receipt-data.ts';
 import { refundSlipData } from './refund-slip-data.ts';
 import { shiftReportData } from './shift-report-data.ts';
+import { renderSlip, type SlipData } from './slips.ts';
 import type { PrinterTarget, Transport } from './transports.ts';
 
 export const MAX_ATTEMPTS = 5;
@@ -39,13 +39,21 @@ const BACKOFF_SECONDS = [5, 15, 45, 135];
 export const STALE_SEND_MS = 2 * 60_000;
 
 export type DocumentType =
-  'kitchen_ticket' | 'receipt' | 'refund_slip' | 'shift_report' | 'test_page' | 'day_end';
+  | 'kitchen_ticket'
+  | 'order_slip'
+  | 'receipt'
+  | 'refund_slip'
+  | 'shift_report'
+  | 'test_page'
+  | 'day_end';
 
 export interface PrinterRow extends PrinterTarget {
   id: string;
   chars_per_line: number;
   can_cut: boolean;
   is_active: boolean;
+  drawer_enabled: boolean;
+  drawer_on_cash: boolean;
 }
 
 interface JobRow {
@@ -125,28 +133,67 @@ export async function stationPrinter(db: Queryable, stationId: string): Promise<
   return rows[0]?.id ?? null;
 }
 
+/**
+ * Where an order's two slips print: the kitchen's at the kitchen's printer, the customer's at the
+ * till's. With one printer in the shop both come out of it, the kitchen's first.
+ */
+export async function orderPrinters(
+  db: Queryable,
+  stationId: string,
+): Promise<{ kitchen: string | null; customer: string | null }> {
+  const station = await stationPrinter(db, stationId);
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT p.id::text FROM cl.tills t JOIN cl.printers p ON p.id = t.receipt_printer_id
+      WHERE p.is_active ORDER BY t.id LIMIT 1`,
+  );
+  const till = rows[0]?.id ?? null;
+  return { kitchen: station ?? till, customer: till ?? station };
+}
+
 // ---------------------------------------------------------------- rendering a job
 
-async function kitchenTicketData(db: Queryable, ticketId: string): Promise<KitchenTicketData> {
-  const { rows } = await db.query<{
-    ticket_no: string;
-    kind: KitchenTicketData['kind'];
-    supersedes: string | null;
-    order_type: KitchenTicketData['orderType'];
-    table_name: string | null;
-    session_no: string;
-    round_no: number;
-    created_at: Date;
-    accepted_by: string | null;
-  }>(
-    `SELECT k.ticket_no, k.kind, o.ticket_no AS supersedes, s.order_type, t.name AS table_name, s.session_no,
-            r.round_no, k.created_at, u.display_name AS accepted_by
+const shopTemplate = z.object({
+  shopName: z.string().min(1),
+  addressLine: z.string().nullable(),
+  phone: z.string().nullable(),
+});
+
+const PLACE = { dine_in: 'Dine-in', takeaway: 'Takeaway', delivery: 'Delivery' } as const;
+
+interface SlipHead {
+  session_no: string;
+  order_type: keyof typeof PLACE;
+  table_name: string | null;
+  location: string | null;
+  at: Date;
+}
+
+async function slipHead(
+  db: Queryable,
+  s: SlipHead,
+): Promise<Pick<SlipData, 'shop' | 'orderNo' | 'at' | 'where'>> {
+  const { rows } = await db.query<{ definition: unknown }>(
+    `SELECT definition FROM cl.ticket_templates WHERE kind = 'receipt' AND is_active`,
+  );
+  const shop = shopTemplate.parse(rows[0]?.definition);
+  return {
+    shop: { name: shop.shopName, addressLine: shop.addressLine, phone: shop.phone },
+    orderNo: s.session_no,
+    at: s.at,
+    where: [s.table_name, s.location].filter(Boolean).join(' · ') || PLACE[s.order_type],
+  };
+}
+
+async function kitchenSlip(db: Queryable, ticketId: string): Promise<SlipData> {
+  const { rows } = await db.query<
+    SlipHead & { kind: 'new' | 'supplement' | 'correction' | 'void' }
+  >(
+    `SELECT s.session_no, s.order_type, t.name AS table_name, COALESCE(s.location, t.area) AS location,
+            k.created_at AS at, k.kind
        FROM cl.kitchen_tickets k
-       LEFT JOIN cl.kitchen_tickets o ON o.id = k.supersedes_ticket_id
        JOIN cl.order_rounds r ON r.id = k.round_id
        JOIN cl.dining_sessions s ON s.id = r.session_id
        LEFT JOIN cl.dining_tables t ON t.id = s.table_id
-       LEFT JOIN cl.users u ON u.id = r.decided_by
       WHERE k.id = $1`,
     [ticketId],
   );
@@ -158,16 +205,11 @@ async function kitchenTicketData(db: Queryable, ticketId: string): Promise<Kitch
   }>('SELECT qty, display FROM cl.kitchen_ticket_lines WHERE ticket_id = $1 ORDER BY id', [
     ticketId,
   ]);
-  // Only these fields reach the ticket: no price, payment or guest detail exists here (AT-99).
+  // Only these fields reach the slip: no price, payment or guest detail exists here (AT-99).
   return {
-    ticketNo: t.ticket_no,
-    kind: t.kind,
-    supersedes: t.supersedes,
-    where: t.table_name ?? t.session_no,
-    orderType: t.order_type,
-    roundNo: t.round_no,
-    at: t.created_at,
-    acceptedBy: t.accepted_by,
+    ...(await slipHead(db, t)),
+    audience: 'kitchen',
+    change: t.kind === 'new' ? null : t.kind === 'supplement' ? 'addition' : t.kind,
     lines: lines.map((l) => ({
       qty: l.qty,
       item: l.display.item,
@@ -176,6 +218,59 @@ async function kitchenTicketData(db: Queryable, ticketId: string): Promise<Kitch
       notes: l.display.notes,
     })),
   };
+}
+
+/** What the guest ordered, as it was sent: later cancellations are on the bill. */
+async function customerSlip(db: Queryable, roundId: string): Promise<SlipData> {
+  const { rows } = await db.query<SlipHead>(
+    `SELECT s.session_no, s.order_type, t.name AS table_name, COALESCE(s.location, t.area) AS location,
+            COALESCE(r.decided_at, r.submitted_at) AS at
+       FROM cl.order_rounds r
+       JOIN cl.dining_sessions s ON s.id = r.session_id
+       LEFT JOIN cl.dining_tables t ON t.id = s.table_id
+      WHERE r.id = $1`,
+    [roundId],
+  );
+  const r = rows[0];
+  if (!r) throw new Error(`order ${roundId} not found`);
+  const { rows: lines } = await db.query<{
+    qty: number;
+    item: string;
+    variant: string;
+    notes: string | null;
+    modifiers: string[];
+  }>(
+    `SELECT l.qty, l.item_name_snap AS item, l.variant_name_snap AS variant, l.notes,
+            ARRAY(SELECT m.name_snap || CASE WHEN m.qty > 1 THEN ' ×' || m.qty ELSE '' END
+                    FROM cl.order_line_modifiers m WHERE m.line_id = l.id ORDER BY m.id) AS modifiers
+       FROM cl.order_lines l WHERE l.round_id = $1 ORDER BY l.line_no`,
+    [roundId],
+  );
+  return { ...(await slipHead(db, r)), audience: 'customer', change: null, lines };
+}
+
+/** The drawer opens with the first copy of a cash receipt, never with a reprint. Off by default. */
+export function withDrawerPulse(
+  bytes: Buffer,
+  job: { document_type: DocumentType; copy_no: number },
+  printer: { drawer_enabled: boolean; drawer_on_cash: boolean },
+  paidInCash: boolean,
+): Buffer {
+  const opens =
+    printer.drawer_enabled &&
+    printer.drawer_on_cash &&
+    paidInCash &&
+    job.document_type === 'receipt' &&
+    job.copy_no === 1;
+  return opens ? Buffer.concat([bytes, DRAWER_PULSE]) : bytes;
+}
+
+async function paidInCash(db: Queryable, invoiceId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM cl.payments WHERE invoice_id = $1 AND method = 'cash' LIMIT 1`,
+    [invoiceId],
+  );
+  return rows.length > 0;
 }
 
 export async function renderJob(db: Queryable, job: JobRow, printer: PrinterRow): Promise<Buffer> {
@@ -188,14 +283,26 @@ export async function renderJob(db: Queryable, job: JobRow, printer: PrinterRow)
   };
   switch (job.document_type) {
     case 'kitchen_ticket':
-      return renderKitchenTicket(await kitchenTicketData(db, job.document_id), options);
+    case 'order_slip': {
+      const slip =
+        job.document_type === 'kitchen_ticket'
+          ? await kitchenSlip(db, job.document_id)
+          : await customerSlip(db, job.document_id);
+      const style = await readSetting(db, 'printing.slip_style', z.enum(['picture', 'text']));
+      return renderSlip(slip, options, style);
+    }
     case 'test_page':
       return renderTestPage(
         { printerName: printer.name, connection: printer.connection, at: new Date() },
         options,
       );
     case 'receipt':
-      return renderReceipt(await receiptData(db, job.document_id), options);
+      return withDrawerPulse(
+        renderReceipt(await receiptData(db, job.document_id), options),
+        job,
+        printer,
+        printer.drawer_enabled && (await paidInCash(db, job.document_id)),
+      );
     case 'shift_report':
       return renderShiftReport(await shiftReportData(db, job.document_id), options);
     case 'refund_slip':
@@ -222,7 +329,7 @@ type Claim =
 async function claimHead(pool: pg.Pool, printerId: string, now: Date): Promise<Claim> {
   return withTransaction(pool, async (tx) => {
     const { rows: printers } = await tx.query<PrinterRow>(
-      `SELECT id::text, name, connection, address, supports_status, chars_per_line, can_cut, is_active
+      `SELECT id::text, name, connection, address, supports_status, chars_per_line, can_cut, is_active, drawer_enabled, drawer_on_cash
          FROM cl.printers WHERE id = $1`,
       [printerId],
     );

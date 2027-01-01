@@ -4,13 +4,14 @@
  * `void` ticket when accepted units are cancelled (K2). Content never changes; only the
  * status moves (K3/K4). Ticket content is built from a fixed list of fields: names, size,
  * choices, quantity and notes. Prices, payments and guest details cannot appear (AT-99).
- * Printing joins in step 3.6.
+ * A cancellation is recorded as a ticket, but prints nothing (owner, Jan 2027): the kitchen's
+ * screen no longer shows the item.
  */
 import type { Queryable } from '../../platform/db/pool.ts';
 import type { Tx } from '../../platform/db/tx.ts';
+import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
-import { businessDateOf } from '../../platform/settings.ts';
-import { requestPrint, stationPrinter } from '../printing/index.ts';
+import { orderPrinters, requestPrint } from '../printing/index.ts';
 
 export interface TicketDisplay {
   item: string;
@@ -45,10 +46,18 @@ async function kitchenTemplate(tx: Tx): Promise<string> {
   return id;
 }
 
-async function ticketNo(tx: Tx, now: Date): Promise<string> {
-  const businessDate = await businessDateOf(tx, now);
-  const n = await tx.nextNumber('ticket', businessDate);
-  return `K-${businessDate.slice(5, 7)}${businessDate.slice(8, 10)}-${n.padStart(3, '0')}`;
+/** The order's number; what follows the first ticket adds a count: 8060001, 8060001-2. */
+async function ticketNo(tx: Tx, roundId: string): Promise<string> {
+  // The caller holds the session's lock, so two tickets of one order never count at once.
+  const { rows } = await tx.query<{ session_no: string; n: number }>(
+    `SELECT s.session_no, (SELECT count(*)::int FROM cl.kitchen_tickets k
+                             JOIN cl.order_rounds kr ON kr.id = k.round_id
+                            WHERE kr.session_id = s.id) + 1 AS n
+       FROM cl.order_rounds r JOIN cl.dining_sessions s ON s.id = r.session_id WHERE r.id = $1`,
+    [roundId],
+  );
+  const { session_no = '', n = 1 } = rows[0] ?? {};
+  return n === 1 ? session_no : `${session_no}-${String(n)}`;
 }
 
 /** Stations for the round's lines: the item's station, else the shop's kitchen (D-26). */
@@ -93,14 +102,13 @@ async function insertTicket(
     kind: 'new' | 'supplement' | 'correction' | 'void';
     supersedes?: string;
     status: 'open' | 'completed';
-    now: Date;
   },
 ): Promise<string> {
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO cl.kitchen_tickets (ticket_no, round_id, station_id, kind, supersedes_ticket_id, template_id, status)
      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::text`,
     [
-      await ticketNo(tx, input.now),
+      await ticketNo(tx, input.roundId),
       input.roundId,
       input.stationId,
       input.kind,
@@ -112,19 +120,21 @@ async function insertTicket(
   return rows[0]?.id ?? '';
 }
 
-/** Its print job, if the station has a printer (PRINTING_HARDWARE.md §5). Staff screens show the ticket either way. */
-async function printTicket(tx: Tx, ticketId: string, stationId: string): Promise<void> {
-  const printerId = await stationPrinter(tx, stationId);
+/** Its print job, if the shop has a printer (PRINTING_HARDWARE.md §5). Staff screens show the ticket either way. */
+async function printTicket(tx: Tx, ticketId: string, printerId: string | null): Promise<void> {
   if (printerId !== null)
     await requestPrint(tx, { printerId, documentType: 'kitchen_ticket', documentId: ticketId });
 }
 
-/** K1, inside the acceptance transaction (after the stock, before nothing else locks). */
+/**
+ * K1, inside the acceptance transaction (after the stock, before nothing else locks). `print` off:
+ * the order is paid at the till at once, and only its bill prints (owner, Jan 2027).
+ */
 export async function ticketsForRound(
   tx: Tx,
   roundId: string,
   sessionId: string,
-  now: Date,
+  print = true,
 ): Promise<string[]> {
   await assignStations(tx, roundId);
   const { rows: lines } = await tx.query<LineForTicket & { qty: number }>(
@@ -139,13 +149,13 @@ export async function ticketsForRound(
   );
   const display = await displayOf(tx, lines);
   const ids: string[] = [];
+  let customerPrinter: string | null = null;
   for (const stationId of [...new Set(lines.map((l) => l.station_id))]) {
     const ticketId = await insertTicket(tx, {
       roundId,
       stationId,
       kind: earlier.length > 0 ? 'supplement' : 'new',
       status: 'open',
-      now,
     });
     for (const l of lines.filter((x) => x.station_id === stationId)) {
       await tx.query(
@@ -153,9 +163,19 @@ export async function ticketsForRound(
         [ticketId, l.id, l.qty, JSON.stringify(display.get(l.id))],
       );
     }
-    await printTicket(tx, ticketId, stationId);
     ids.push(ticketId);
+    if (!print) continue;
+    const printers = await orderPrinters(tx, stationId);
+    await printTicket(tx, ticketId, printers.kitchen);
+    customerPrinter ??= printers.customer;
   }
+  // The customer's slip follows the kitchen's: one for the order, however many stations make it.
+  if (customerPrinter !== null)
+    await requestPrint(tx, {
+      printerId: customerPrinter,
+      documentType: 'order_slip',
+      documentId: roundId,
+    });
   return ids;
 }
 
@@ -167,7 +187,6 @@ export async function correctionTicket(
   tx: Tx,
   lineId: string,
   qty: number,
-  now: Date,
 ): Promise<string | null> {
   const { rows: originals } = await tx.query<{ id: string; round_id: string; station_id: string }>(
     `SELECT k.id::text, k.round_id::text, k.station_id::text FROM cl.kitchen_tickets k
@@ -191,7 +210,6 @@ export async function correctionTicket(
     kind: nothingLeft ? 'void' : 'correction',
     supersedes: original.id,
     status: 'completed',
-    now,
   });
   const { rows: line } = await tx.query<LineForTicket>(
     'SELECT id::text, station_id::text, item_name_snap, variant_name_snap, notes FROM cl.order_lines WHERE id = $1',
@@ -202,7 +220,6 @@ export async function correctionTicket(
     'INSERT INTO cl.kitchen_ticket_lines (ticket_id, order_line_id, qty, display) VALUES ($1, $2, $3, $4)',
     [ticketId, lineId, qty, JSON.stringify({ ...display.get(lineId), cancelled: true })],
   );
-  await printTicket(tx, ticketId, original.station_id);
   return ticketId;
 }
 
@@ -234,8 +251,56 @@ export async function kitchenChanged(
     topics: [
       'kitchen',
       'floor',
+      'cashier',
       `session:${session.id}`,
       ...(session.table_id ? [`table:${session.table_id}`] : []),
+    ],
+  });
+}
+
+/**
+ * The kitchen starts a ticket, or says it is ready. The waiter's tablet, the till and the guest's
+ * phone hear of it at once. Pressing twice changes nothing and tells nobody again.
+ */
+export async function ticketProgress(
+  tx: Tx,
+  ticketId: string,
+  step: 'started' | 'ready',
+): Promise<void> {
+  const { rows } = await tx.query<{
+    started: boolean;
+    ready: boolean;
+    session_id: string;
+    table_id: string | null;
+  }>(
+    `SELECT k.started_at IS NOT NULL AS started, k.ready_at IS NOT NULL AS ready,
+            s.id::text AS session_id, s.table_id::text
+       FROM cl.kitchen_tickets k
+       JOIN cl.order_rounds r ON r.id = k.round_id
+       JOIN cl.dining_sessions s ON s.id = r.session_id
+      WHERE k.id = $1 AND k.status = 'open' AND k.kind IN ('new','supplement')
+        FOR UPDATE OF k`,
+    [ticketId],
+  );
+  const t = rows[0];
+  if (!t) throw new AppError('NOT_FOUND', 'No such open ticket');
+  if (step === 'ready' ? t.ready : t.started) return;
+  await tx.query(
+    `UPDATE cl.kitchen_tickets
+        SET started_at = COALESCE(started_at, now()), ready_at = CASE WHEN $2::boolean THEN now() END
+      WHERE id = $1`,
+    [ticketId, step === 'ready'],
+  );
+  await publish(tx, {
+    type: `ticket.${step}`,
+    entityType: 'kitchen_ticket',
+    entityId: ticketId,
+    topics: [
+      'kitchen',
+      'floor',
+      'cashier',
+      `session:${t.session_id}`,
+      ...(t.table_id ? [`table:${t.table_id}`] : []),
     ],
   });
 }
@@ -243,9 +308,16 @@ export async function kitchenChanged(
 // ---------------------------------------------------------------- reading
 
 /** Where a ticket goes: the table, or the takeaway/delivery visit number. Never a guest's name. */
-function whereOf(r: { order_type: string; table_name: string | null; session_no: string }): string {
-  if (r.table_name) return r.table_name;
-  return `${r.order_type === 'delivery' ? 'Delivery' : 'Takeaway'} ${r.session_no}`;
+function whereOf(r: {
+  order_type: string;
+  table_name: string | null;
+  session_no: string;
+  location: string | null;
+}): string {
+  const name =
+    r.table_name ??
+    `${r.order_type === 'delivery' ? 'Delivery' : r.order_type === 'dine_in' ? 'Dine-in' : 'Takeaway'} ${r.session_no}`;
+  return r.location ? `${name} · ${r.location}` : name;
 }
 
 /**
@@ -259,7 +331,10 @@ export async function pickupQueue(db: Queryable, now: Date, uncollectedMinutes: 
     kind: string;
     accepted_at: Date;
     order_type: string;
+    started: boolean;
+    ready: boolean;
     table_name: string | null;
+    location: string | null;
     session_no: string;
     session_id: string;
     line_id: string;
@@ -267,7 +342,8 @@ export async function pickupQueue(db: Queryable, now: Date, uncollectedMinutes: 
     open: number;
     display: { item: string; variant: string; modifiers: string[]; notes: string | null };
   }>(
-    `SELECT k.id::text AS ticket_id, k.ticket_no, k.kind, r.decided_at AS accepted_at, s.order_type,
+    `SELECT k.id::text AS ticket_id, k.ticket_no, k.kind, k.started_at IS NOT NULL AS started,
+            k.ready_at IS NOT NULL AS ready, COALESCE(s.location, t.area) AS location, r.decided_at AS accepted_at, s.order_type,
             t.name AS table_name, s.session_no, s.id::text AS session_id,
             l.id::text AS line_id, l.qty, (l.qty - l.qty_picked_up - l.qty_cancelled_unprepared) AS open, kl.display
        FROM cl.kitchen_tickets k
@@ -288,6 +364,8 @@ export async function pickupQueue(db: Queryable, now: Date, uncollectedMinutes: 
       where: string;
       sessionId: string;
       acceptedAt: string;
+      started: boolean;
+      ready: boolean;
       uncollected: boolean;
       lines: {
         orderLineId: string;
@@ -308,6 +386,8 @@ export async function pickupQueue(db: Queryable, now: Date, uncollectedMinutes: 
       where: whereOf(r),
       sessionId: r.session_id,
       acceptedAt: r.accepted_at.toISOString(),
+      started: r.started,
+      ready: r.ready,
       uncollected: now.getTime() - r.accepted_at.getTime() >= uncollectedMinutes * 60_000,
       lines: [],
     };
@@ -336,10 +416,11 @@ export async function ticketView(db: Queryable, ticketId: string) {
     supersedes: string | null;
     order_type: string;
     table_name: string | null;
+    location: string | null;
     session_no: string;
   }>(
     `SELECT k.id::text, k.ticket_no, k.kind, k.status, k.created_at, o.ticket_no AS supersedes,
-            s.order_type, t.name AS table_name, s.session_no
+            s.order_type, t.name AS table_name, COALESCE(s.location, t.area) AS location, s.session_no
        FROM cl.kitchen_tickets k
        LEFT JOIN cl.kitchen_tickets o ON o.id = k.supersedes_ticket_id
        JOIN cl.order_rounds r ON r.id = k.round_id

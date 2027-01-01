@@ -45,11 +45,7 @@ test('two guests at the counter QR; Accept & pay one, reject the other', async (
     await guest.getByRole('button', { name: 'View menu' }).click();
     await guest.getByRole('tab', { name: 'Counter QR menu' }).click();
     for (let i = 0; i < qty; i++) {
-      await guest
-        .getByRole('button', { name: /Rose tea/ })
-        .first()
-        .click();
-      await guest.getByRole('button', { name: /^Add/ }).click();
+      await guest.getByRole('button', { name: 'Add one Rose tea' }).click();
     }
     await guest.getByRole('button', { name: /View order/ }).click();
     await guest.getByRole('button', { name: 'Send, then pay at the counter' }).click();
@@ -59,11 +55,15 @@ test('two guests at the counter QR; Accept & pay one, reject the other', async (
   const first = await order(1);
   const second = await order(2);
   await expect(first.getByText(/Pay within (29|30):\d\d, or it is cancelled/)).toBeVisible();
-  // Each phone sees its own order only: one line on the first, two on the second.
-  const lines = (guest: Page) =>
-    guest.getByRole('region', { name: 'My orders' }).getByText('1 × Rose tea · Cup');
-  await expect(lines(first)).toHaveCount(1);
-  await expect(lines(second)).toHaveCount(2);
+  // Each phone sees its own order only; the same item tapped twice is one line of two.
+  const line = (guest: Page, qty: number) =>
+    guest
+      .getByRole('region', { name: 'My orders' })
+      .getByText(`${String(qty)} × Rose tea · Cup`, { exact: true });
+  await expect(line(first, 1)).toHaveCount(1);
+  await expect(line(first, 2)).toHaveCount(0);
+  await expect(line(second, 2)).toHaveCount(1);
+  await expect(line(second, 1)).toHaveCount(0);
   await expectAccessible(first, 'guest counter order');
 
   // The cashier: the queue, then Accept & pay by card for the first guest.

@@ -5,12 +5,15 @@ export {
   setGuestCookie,
   type CustomerFloorOptions,
 } from './customer.ts';
+export { locationChoices, setSessionLocation } from './locations.ts';
+export { KITCHEN_STATE_SQL, type KitchenState } from './view.ts';
 export { floorRoutes, type FloorRouteOptions } from './routes.ts';
 export {
   expireSession,
   guestFromToken,
   lockActiveSession,
   openOrJoinFromQr,
+  selfOrderEntry,
   openStaffSession,
   requestBill,
   cancelSession,

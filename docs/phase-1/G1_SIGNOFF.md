@@ -15,7 +15,7 @@
 
 ## 2. Provisional decisions to confirm or change
 
-Applied as defaults on the owner's instruction (19 Oct 2026). Details: [DECISIONS.md §3](../DECISIONS.md) and [PLAN.md open review points](PLAN.md).
+Applied as defaults on the owner's instruction (19 Oct 2026). Details: [DECISIONS.md §3](../DECISIONS.md) and the Phase 1 plan’s open review points.
 
 | ID | Provisional default | Confirm |
 |---|---|---|
@@ -40,7 +40,7 @@ Applied as defaults on the owner's instruction (19 Oct 2026). Details: [DECISION
 | D-31 | Ledger "edit" = add/reverse; inventory "delete" = archive; assets included | ☐ |
 | D-32 | No remote owner access at launch | ☐ |
 
-Plus the review-point answers listed in [PLAN.md](PLAN.md#open-review-points) (number formats, owner self-refund, guest limits, fonts, Picked-up undo, and others).
+Plus the review-point answers listed in the Phase 1 plan (number formats, owner self-refund, guest limits, fonts, Picked-up undo, and others).
 
 ## 3. Accepted risks (already decided, restated for the record)
 
@@ -83,6 +83,6 @@ Changes requested:
 **Gate G1 approved on 19 Oct 2026** by the owner's instruction in the project session: *"G1 approved: accept all six packages and every provisional default as proposed. Start Phase 2."*
 
 - All six packages (1A–1F): **approved as delivered**.
-- All provisional decisions in §2 and all review points in [PLAN.md](PLAN.md#open-review-points): **accepted as proposed** (now CONFIRMED in DECISIONS.md).
+- All provisional decisions in §2 and all review points in the Phase 1 plan: **accepted as proposed** (now CONFIRMED in DECISIONS.md).
 - Inputs in §4 remain outstanding and are tracked into Phase 2/3.
 - A signed paper copy of this sheet can be added to the project file at the owner's convenience.

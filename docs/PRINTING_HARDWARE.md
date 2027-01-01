@@ -7,7 +7,7 @@
 | Device | Model | Connection | Role | Status |
 |---|---|---|---|---|
 | Thermal printer | Sonic SNC-101, 80 mm | Unknown (USB expected) | Kitchen tickets + receipts + refund slips + shift reports | **Unverified** |
-| Cash drawer | — | — | None installed | Not built, not claimed |
+| Cash drawer | — | — | None installed | Built, off by default (step 8.7); tested with the simulator only, unproven on a real drawer |
 | Barcode scanner | Sonic SNC-930D, wired | USB expected (keyboard emulation) | Stock receiving/lookup on the counter PC | **Unverified** |
 | Card terminal (counter) | HBL | Standalone | Card payments; slip reference typed in | Not integrated (by design) |
 | Card terminal (portable) | HBL (D-37) | Standalone | Card on delivery | Not integrated (by design) |
@@ -45,25 +45,36 @@ Rejected: browser printing (`window.print()`), which has no durability, no contr
 
 ## 4. Document layouts (80 mm, 48 chars)
 
-**Kitchen ticket** (template `kitchen`, printed automatically on acceptance, PROVISIONAL D-17):
+**Order slips** (`slips.ts`; owner's request, Jan 2027). Every order prints two as it reaches the kitchen: "For Kitchen Only" on the station's printer and "For Customer Only" on the till's. With one printer, both print there, the kitchen's first. They have the layout and letters of the old till's slips, plus one line for the location. Neither shows a price or a customer's detail.
 
 ```text
-================================================
-KITCHEN                               K-1019-118
-T5 · DINE-IN                  ROUND 3 · ADD-ON
-19 Oct 2026 14:02                Accepted: Sara
+COFFEE LOUNGE
+Near Engineers Centre Officers Mess
+Ph: 0300 0000000
+Order No: 8060001                     19/10/2026
+For Kitchen Only                      02:02:00PM
+Location: T5 · Family Hall
 ------------------------------------------------
-2 x Cappuccino (Regular)
+Name                                         Qty
+------------------------------------------------
+Cappuccino                                     2
     + Oat milk
     + Extra shot
-    ** NOTE: less foam, very hot **
-1 x Club Sandwich
+    Note: less foam, very hot
+Club Sandwich                                  1
+Chocolate fudge brownie with extra walnuts     1
+  and salted caramel Slice
+    Note: Please cut into four pieces for the
+      children at the table, thank you very much
 ------------------------------------------------
-Collect & tap "Picked up"
-================================================
+Your Order will be served Shortly!
+Thank You!
 ```
 
-Variants: `TAKEAWAY · T-0123 · Ali` / `DELIVERY · D-0045` headers. **CORRECTION** and **VOID** tickets print a full-width banner, the original ticket number and the affected lines only. Reprints add `*** REPRINT #2 ***` at the top.
+- **Letters.** The slips are drawn as a picture with the PC's own Windows fonts (Arial, Copperplate Gothic Bold), because the printer's built-in letters look different. If a font is missing or damaged, or **Settings → Letters on the order slips** says so, they print in the printer's own letters with the same layout.
+- **Later slips.** An addition and a reprint say so at the top. Cancelled items and orders print nothing; the kitchen's screen shows them. An order completed at the till before it was sent prints the bill only (owner, Jan 2027; the **Hardware** page lists which printer takes each slip). The examples are the files `slip-*.txt` in `apps/server/test/printing/golden/`.
+- **Paper.** Every slip ends with 10 mm of white paper and a cut of its own, so the two slips of an order come apart. The white at the top of each is the way from the print head to the knife: the printer cannot avoid it.
+- **Not yet checked on the shop's printer:** the picture slips (§8).
 
 **Customer receipt** (template `receipt`, printed at settlement):
 
@@ -124,7 +135,7 @@ With one printer for everything, a paper-out stops kitchen tickets **and** recei
 |---|---|---|
 | Paper out / cover open / unplugged | Red printer banner on the counter PC and on staff devices (`printers` alerts), with queued job count | Fix paper; press **Retry all**. Queued jobs print in order, once |
 | Long outage | Kitchen tickets readable on any staff device (Kitchen tickets list) | Kitchen works from the screen; reprint later if needed |
-| Uncertain job after a crash | "Did ticket K-1019-118 print?" prompt | **Yes** → done; **No** → labelled reprint |
+| Uncertain job after a crash | "Did ticket 8060118 print?" prompt | **Yes** → done; **No** → labelled reprint |
 
 Training note: keep spare 80 mm rolls at the counter.
 
@@ -147,7 +158,7 @@ The inventory screens keep a scan field focused. Fast keystrokes ending in Enter
 | Self-test page: firmware, interface, code page, ESC/POS emulation | ☐ | Photo |
 | Windows 10 driver installs; queue name | ☐ | Screenshot |
 | RAW print from the worker **service account** | ☐ | Test print |
-| Kitchen ticket golden output matches §4 | ☐ | Photo |
+| Both order slips match §4 and the old till's slip | ☐ | Photo |
 | Receipt golden output matches §4, totals right-aligned | ☐ | Photo |
 | Partial cut works | ☐ | — |
 | Paper-out detected? (or documented as not detectable) | ☐ | Diagnostics screenshot |

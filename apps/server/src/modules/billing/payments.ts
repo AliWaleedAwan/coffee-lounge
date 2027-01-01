@@ -12,6 +12,9 @@
  *     transaction: the next gapless invoice number of its year (AT-117), the business
  *     date with the 04:00 cutoff (AT-44), the session ends (S7) and the receipt prints.
  *
+ * A tip (owner, Jan 2027) comes with a payment, by the same method, and is kept apart from the
+ * bill: `cl.tips`, never part of the total, of sales or of profit. The cash received covers both.
+ *
  * The Idempotency-Key is the payment's own key, so a retried request never pays twice
  * (AT-11); two cashiers on one bill queue on the invoice row lock (CT-06).
  */
@@ -26,7 +29,7 @@ import type { CommandContext, StaffAuth } from '../orders/index.ts';
 import { requestPrint } from '../printing/index.ts';
 import { looksLikeCardNumber } from './compute.ts';
 import { invoiceChanged, lockInvoice, whoOf, type InvoiceRow } from './invoices.ts';
-import { counterTill, lockOpenShift } from './shifts.ts';
+import { counterTill, lockOpenShift, openShiftForCash } from './shifts.ts';
 
 export const PAYMENT_METHODS = ['cash', 'card_manual', 'transfer'] as const;
 export const TRANSFER_PROVIDERS = ['bank', 'jazzcash', 'easypaisa'] as const;
@@ -40,6 +43,8 @@ export interface PaymentRequest {
   reference?: string | undefined;
   /** Transfers: the person taking payment saw the money arrive in the shop's account. */
   confirmed?: boolean | undefined;
+  /** For the staff, on top of the amount. */
+  tip?: string | undefined;
   /** COD and card on delivery: the rider who collected it (set by the service, never the request). */
   collectedByRiderId?: string | undefined;
 }
@@ -59,6 +64,8 @@ export interface PaymentResult {
   receiptQueued: boolean;
 }
 
+const tipOf = (input: PaymentInput): Decimal => money.parse(input.tip ?? '0');
+
 function checkDetails(input: PaymentInput): void {
   const reference = input.reference?.trim() ?? '';
   if (reference && looksLikeCardNumber(reference)) {
@@ -71,8 +78,13 @@ function checkDetails(input: PaymentInput): void {
     if (input.tendered === undefined) {
       throw new AppError('VALIDATION_FAILED', 'Enter the cash received');
     }
-    if (money.parse(input.tendered).lt(money.parse(input.amount))) {
-      throw new AppError('VALIDATION_FAILED', 'The cash received is less than the amount');
+    if (money.parse(input.tendered).lt(money.parse(input.amount).plus(tipOf(input)))) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        tipOf(input).gt(0)
+          ? 'The cash received is less than the amount and the tip'
+          : 'The cash received is less than the amount',
+      );
     }
     if (input.provider !== undefined || reference) {
       throw new AppError('VALIDATION_FAILED', 'Cash takes no provider or reference');
@@ -159,20 +171,21 @@ export async function recordPayments(
     );
   }
   // One lock on the shift for all the cash in this request (DATABASE.md §14).
-  const shiftId = inputs.some((p) => p.method === 'cash') ? await lockOpenShift(tx) : null;
-  if (inputs.some((p) => p.method === 'cash') && shiftId === null) {
-    throw new AppError(
-      'NO_OPEN_CASH_SHIFT',
-      'No cash shift is open. Open the shift with its float first, or take card or transfer.',
-    );
-  }
+  // No open shift: the first cash payment opens one with an empty drawer (owner's request,
+  // Dec 2026: opening the shift by hand was optional for the cashier, not a blocker).
+  const cash = inputs.some((p) => p.method === 'cash');
+  const shiftId = cash
+    ? ((await lockOpenShift(tx)) ?? (await openShiftForCash(tx, ctx, auth)))
+    : null;
 
   const businessDate = await businessDateOf(tx, ctx.now);
   const paymentIds: string[] = [];
   let change: Decimal | null = null;
   for (const [i, input] of inputs.entries()) {
     const amount = amounts[i] ?? new Decimal(0);
-    const tendered = input.method === 'cash' ? money.parse(input.tendered ?? '0') : null;
+    const tip = tipOf(input);
+    // The payment records the cash given for the bill; the tip's share is the tip's own row.
+    const tendered = input.method === 'cash' ? money.parse(input.tendered ?? '0').minus(tip) : null;
     const back = tendered ? tendered.minus(amount) : null;
     if (back) change = (change ?? new Decimal(0)).plus(back);
     const { rows } = await tx.query<{ id: string }>(
@@ -197,6 +210,11 @@ export async function recordPayments(
     );
     const paymentId = rows[0]?.id ?? '';
     paymentIds.push(paymentId);
+    if (tip.gt(0))
+      await tx.query('INSERT INTO cl.tips (payment_id, amount) VALUES ($1, $2)', [
+        paymentId,
+        money.format(tip),
+      ]);
     await writeAudit(tx, whoOf(auth, ctx), {
       action: 'payment.take',
       entityType: 'invoice',
@@ -206,6 +224,7 @@ export async function recordPayments(
         method: input.method,
         provider: input.provider ?? null,
         amount: money.format(amount),
+        ...(tip.gt(0) ? { tip: money.format(tip) } : {}),
       },
     });
   }

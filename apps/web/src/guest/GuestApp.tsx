@@ -19,14 +19,24 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router';
+import { newId } from '../api/new-id.ts';
 import { applyBranding } from '../branding/brand.ts';
 import { invalidateAll, invalidateForHint } from '../live/invalidate.ts';
 import { LiveClient } from '../live/live-client.ts';
-import { cartTotal, roundBody, rupees, type CartLine, type MenuCategory } from '../order/cart.ts';
+import {
+  addToCart,
+  cartTotal,
+  GUEST_QTY,
+  roundBody,
+  rupees,
+  type CartLine,
+  type MenuCategory,
+} from '../order/cart.ts';
 import { CartPanel, MenuPicker } from '../order/Composer.tsx';
 import { RoundList, type Round } from '../order/RoundList.tsx';
-import { GUEST_API, GuestError, guestApi, memo } from './api.ts';
+import { GUEST_API, GuestError, guestApi, memo, shortLines } from './api.ts';
 import { progressOf } from './progress.ts';
+import { SelfOrder } from './SelfOrder.tsx';
 
 interface Entry {
   branding?: { shopName: string; primary: string };
@@ -36,8 +46,13 @@ interface Entry {
     kind: 'table' | 'counter_takeaway';
     label: string;
     table: { code: string; name: string } | null;
+    /** Where the table stands (the shop’s own names). */
+    location?: string | null;
   };
+  locations?: string[];
   orderingOpen: boolean;
+  /** Staff accept each order before the kitchen gets it (a setting). */
+  staffApprove?: boolean;
   session: { sessionNo: string } | null;
 }
 
@@ -45,6 +60,7 @@ interface Visit {
   session: {
     sessionNo: string;
     orderType: string;
+    location?: string | null;
     status: string;
     billRequested: boolean;
     payBy: string | null;
@@ -114,6 +130,27 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Demo only: where a demo is loaded, a table can be picked instead of scanning its code. */
+function DemoTables() {
+  const tables = useQuery({
+    queryKey: ['demo-tables'],
+    queryFn: () => guestApi<{ tables: { label: string; token: string }[] }>('/demo/tables'),
+  });
+  if (!tables.data?.tables.length) return null;
+  return (
+    <>
+      <h2>Demo: pick a table</h2>
+      <div className="row">
+        {tables.data.tables.map((t) => (
+          <a key={t.token} className="btn btn-secondary" href={`/t/${t.token}`}>
+            {t.label}
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function VisitEnded() {
   return (
     <Message title="Scan the QR code on your table">
@@ -121,6 +158,7 @@ function VisitEnded() {
         Your visit has ended, or this phone has not scanned a code yet. Scan the code on your table,
         or at the counter, to see the menu and order.
       </p>
+      <DemoTables />
     </Message>
   );
 }
@@ -194,8 +232,12 @@ function Landing() {
         <h1>{place.entry.table?.name ?? place.entry.label}</h1>
         <p>
           {counter
-            ? 'Order from your phone, then pay at the counter. Your order goes to the kitchen once it is paid.'
-            : 'Order from your phone. A staff member confirms your order before it’s prepared.'}
+            ? place.staffApprove
+              ? 'Order from your phone, then pay at the counter. Your order goes to the kitchen once it is paid.'
+              : 'Order from your phone, then pay at the counter. Your order goes straight to the kitchen.'
+            : place.staffApprove
+              ? 'Order from your phone. A staff member confirms your order before it’s prepared.'
+              : 'Order from your phone. Your order goes straight to the kitchen.'}
         </p>
         {place.orderingOpen ? null : (
           <p className="banner banner-warning">{closedMessage(place)}</p>
@@ -239,6 +281,8 @@ function OrderPage() {
   const place = memo.get<Entry | null>(PLACE, null);
   const [cart, setCartState] = useState<CartLine[]>(() => memo.get<CartLine[]>(CART, []));
   const [name, setName] = useState(() => memo.get<string>(NAME, ''));
+  // Chosen by the scanned code; the guest may say they sit somewhere else.
+  const [moved, setMoved] = useState<string | null>(null);
   const setCart = (lines: CartLine[]) => {
     memo.set(CART, lines);
     memo.set(PENDING_KEY, null); // a different order is a different intent
@@ -272,13 +316,14 @@ function OrderPage() {
   const newVisit = !visit.data || visit.data.session.readOnly;
   const send = useMutation({
     mutationFn: () => {
-      const key = memo.get<string | null>(PENDING_KEY, null) ?? crypto.randomUUID();
+      const key = memo.get<string | null>(PENDING_KEY, null) ?? newId();
       memo.set(PENDING_KEY, key);
       return guestApi('/rounds', {
         method: 'POST',
         body: {
           ...roundBody(cart),
           ...(counter && newVisit && name.trim() ? { customerName: name.trim() } : {}),
+          ...(moved ? { location: moved } : {}),
         },
         idempotencyKey: key,
       });
@@ -299,13 +344,13 @@ function OrderPage() {
       guestApi(`/rounds/${round.id}/withdraw`, {
         method: 'POST',
         body: {},
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: newId(),
       }),
     onSettled: () => client.invalidateQueries({ queryKey: ['guest', 'visit'] }),
   });
   const bill = useMutation({
     mutationFn: () => {
-      const key = memo.get<string | null>(BILL_KEY, null) ?? crypto.randomUUID();
+      const key = memo.get<string | null>(BILL_KEY, null) ?? newId();
       memo.set(BILL_KEY, key);
       return guestApi('/session/bill-request', { method: 'POST', body: {}, idempotencyKey: key });
     },
@@ -325,6 +370,8 @@ function OrderPage() {
   if ([menu.error, visit.error, send.error].some(ended) || !place) return <VisitEnded />;
 
   const where = place.entry.table?.name ?? place.entry.label;
+  const location = moved ?? visit.data?.session.location ?? place.entry.location ?? null;
+  const locations = [...new Set([...(location ? [location] : []), ...(place.locations ?? [])])];
   const count = cart.reduce((n, l) => n + l.qty, 0);
   return (
     <Shell title={where}>
@@ -353,7 +400,7 @@ function OrderPage() {
               photoBase={GUEST_API}
               disabled={!place.orderingOpen}
               onAdd={(line) => {
-                setCart([...cart, line]);
+                setCart(addToCart(cart, line, GUEST_QTY));
               }}
             />
           ) : (
@@ -399,6 +446,27 @@ function OrderPage() {
               />
             </label>
           ) : null}
+          {locations.length > 0 ? (
+            <label className="field">
+              <span>Where are you sitting?</span>
+              <select
+                value={location ?? ''}
+                onChange={(e) => {
+                  memo.set(PENDING_KEY, null); // a changed order is a new intent
+                  setMoved(e.target.value || null);
+                }}
+              >
+                {location ? null : (
+                  <option value="">{counter ? 'Takeaway / not seated' : 'Choose…'}</option>
+                )}
+                {locations.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <CartPanel
             title="Your order"
             cart={cart}
@@ -410,11 +478,16 @@ function OrderPage() {
             sendLabel={counter ? 'Send, then pay at the counter' : 'Send order'}
             disabled={!place.orderingOpen}
             error={send.isError ? send.error.message : null}
+            flagged={shortLines(send.error)}
             note={
               <p className="muted">
-                {counter
-                  ? 'Pay at the counter: your order goes to the kitchen once it is paid.'
-                  : 'A staff member confirms your order before it’s made. If an item has just run out, they’ll tell you here.'}
+                {place.staffApprove
+                  ? counter
+                    ? 'Pay at the counter: your order goes to the kitchen once it is paid.'
+                    : 'A staff member confirms your order before it’s made. If an item has just run out, they’ll tell you here.'
+                  : counter
+                    ? 'Your order goes straight to the kitchen. Pay at the counter.'
+                    : 'Your order goes straight to the kitchen.'}
               </p>
             }
           />
@@ -424,7 +497,7 @@ function OrderPage() {
         <Status
           visit={visit.data}
           counter={counter}
-          where={where}
+          where={location ? `${where} · ${location}` : where}
           onMore={() => {
             setView('menu');
           }}
@@ -493,6 +566,15 @@ function Status({
           <p className="muted">
             Your order goes to the kitchen once it is paid. Pay within{' '}
             {countdown(Date.parse(s.payBy) - now)}, or it is cancelled.
+          </p>
+        </div>
+      ) : null}
+      {counter && !s.invoiceNo && latest?.status === 'accepted' ? (
+        <div className="card stack guest-pay" role="status">
+          <h2>Please pay at the counter</h2>
+          <p>
+            Show this at the counter: <strong>order {s.sessionNo}</strong> ·{' '}
+            {rupees(visit.acceptedTotal)}
           </p>
         </div>
       ) : null}
@@ -567,11 +649,13 @@ export function GuestRoutes() {
     <Routes>
       <Route path="/t/:token" element={<Landing />} />
       <Route path="/order" element={<OrderPage />} />
+      <Route path="/self-order" element={<SelfOrder />} />
       <Route
         path="*"
         element={
           <Message title="Scan the QR code on your table">
             <p>Every table has a code. Scan it with your phone camera to see the menu and order.</p>
+            <DemoTables />
           </Message>
         }
       />

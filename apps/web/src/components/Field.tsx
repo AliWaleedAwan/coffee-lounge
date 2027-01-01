@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useId, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
   label: string;
@@ -46,9 +46,36 @@ export interface SelectFieldProps {
 
 export function SelectField({ label, value, options, onChange, disabled }: SelectFieldProps) {
   const id = useId();
+  const [query, setQuery] = useState('');
+  const searchable = options.length > 10;
+  const q = query.trim().toLowerCase();
+  const shown =
+    searchable && q
+      ? options.filter(
+          (o) => o.value === value || o.value === '' || o.label.toLowerCase().includes(q),
+        )
+      : options;
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
+      {searchable ? (
+        <input
+          type="search"
+          className="select-search"
+          placeholder="Search the list…"
+          aria-label={`Search ${label}`}
+          value={query}
+          disabled={disabled}
+          onChange={(e) => {
+            const next = e.target.value;
+            setQuery(next);
+            const words = next.trim().toLowerCase();
+            const hits = options.filter((o) => o.value && o.label.toLowerCase().includes(words));
+            const only = hits[0];
+            if (words && hits.length === 1 && only && only.value !== value) onChange(only.value);
+          }}
+        />
+      ) : null}
       <select
         id={id}
         value={value}
@@ -57,7 +84,7 @@ export function SelectField({ label, value, options, onChange, disabled }: Selec
           onChange(e.target.value);
         }}
       >
-        {options.map((o) => (
+        {shown.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>

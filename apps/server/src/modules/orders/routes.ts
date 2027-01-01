@@ -6,6 +6,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
+import { withTransaction } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { handleCommand, IDEMPOTENCY_HEADER } from '../../platform/idempotency.ts';
 import { parseInput } from '../../platform/validation.ts';
@@ -15,8 +16,8 @@ import { readSetting } from '../../platform/settings.ts';
 import { WASTE_REASONS } from '../stock/index.ts';
 import { cancelUnits, pickUp, requireOwnTable, serve, voidUnits } from './lines.ts';
 import { acceptRound, rejectRound, submitRound, type CommandContext } from './rounds.ts';
-import { pickupQueue, ticketView } from './tickets.ts';
-import { linesSchema } from './schema.ts';
+import { pickupQueue, ticketProgress, ticketView } from './tickets.ts';
+import { staffLinesSchema, staffQty as qty } from './schema.ts';
 import { approvals, sessionRounds } from './views.ts';
 
 const id = z.string().regex(/^\d{1,18}$/, 'must be a numeric id');
@@ -46,7 +47,10 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
     { config: { permission: 'orders.create' } },
     async (request, reply) => {
       const sessionId = idParam(request);
-      const body = parseInput(z.object({ lines: linesSchema }).strict(), request.body);
+      const body = parseInput(
+        z.object({ lines: staffLinesSchema, printSlips: z.boolean().optional() }).strict(),
+        request.body,
+      );
       const auth = authOf(request);
       const ctx = commandContext(request, now());
       return handleCommand(
@@ -69,6 +73,7 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
               source: auth.device.kind === 'reception' ? 'reception' : 'waiter',
             },
             lines: body.lines,
+            printSlips: body.printSlips,
           });
           return { status: 201, body: round };
         },
@@ -84,9 +89,11 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
       order_type: string;
       status: string;
       table_name: string | null;
+      location: string | null;
       opened_at: Date;
     }>(
-      `SELECT s.id::text, s.session_no, s.order_type, s.status, t.name AS table_name, s.opened_at
+      `SELECT s.id::text, s.session_no, s.order_type, s.status, t.name AS table_name,
+              COALESCE(s.location, t.area) AS location, s.opened_at
          FROM cl.dining_sessions s LEFT JOIN cl.dining_tables t ON t.id = s.table_id WHERE s.id = $1`,
       [sessionId],
     );
@@ -99,6 +106,7 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
         orderType: s.order_type,
         status: s.status,
         tableName: s.table_name,
+        location: s.location,
         openedAt: s.opened_at.toISOString(),
       },
       ...(await sessionRounds(pool, sessionId)),
@@ -189,7 +197,6 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
   );
 
   // ------------------------------------------------------------ kitchen and pickup (step 3.5)
-  const qty = z.number().int().min(1).max(20);
   const stepUpId = z
     .string()
     .regex(/^\d{1,18}$/)
@@ -229,6 +236,22 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
       );
     },
   );
+
+  /** The kitchen accepts a ticket: the order now reads "Preparing". Nothing else changes. */
+  app.post('/tickets/:id/start', { config: { permission: 'kitchen.pickup' } }, async (request) => {
+    const ticketId = idParam(request);
+    parseInput(z.object({}).strict(), request.body ?? {});
+    await withTransaction(pool, (tx) => ticketProgress(tx, ticketId, 'started'));
+    return { started: true };
+  });
+
+  /** The food is ready: the waiter and the guest see it at once. Picking it up stays separate. */
+  app.post('/tickets/:id/ready', { config: { permission: 'kitchen.pickup' } }, async (request) => {
+    const ticketId = idParam(request);
+    parseInput(z.object({}).strict(), request.body ?? {});
+    await withTransaction(pool, (tx) => ticketProgress(tx, ticketId, 'ready'));
+    return { ready: true };
+  });
 
   app.post(
     '/tickets/:id/pickup',

@@ -1,6 +1,6 @@
 /**
  * Order rounds (ORDER_STATE_MACHINE.md §2, §8.1, §8.2): guest rounds wait for approval
- * (R1); staff rounds are accepted as they are submitted (R2); exactly one accept, reject
+ * (R1) only if the shop asks for it; otherwise they are, like staff rounds, accepted as they are submitted (R2); exactly one accept, reject
  * or withdrawal decides a pending round (R3–R5). Acceptance prices each line (price lock,
  * D-08), freezes its recipe explosion and reserves stock for the whole round at once,
  * or saves nothing (INSUFFICIENT_STOCK). Kitchen tickets join acceptance in step 3.5.
@@ -16,7 +16,7 @@ import type { Queryable } from '../../platform/db/pool.ts';
 import { withTransaction, type Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
-import { businessDateOf, readSetting } from '../../platform/settings.ts';
+import { readSetting } from '../../platform/settings.ts';
 import { discountedPrice } from '../catalog/index.ts';
 import { expireSession, type SessionRow } from '../floor/index.ts';
 import type { AuthContext } from '../identity/index.ts';
@@ -70,6 +70,9 @@ async function settingMinutes(db: Queryable, key: string): Promise<number> {
 function roundTopics(session: { id: string; table_id: string | null }): string[] {
   return [
     'approvals',
+    // The till's pending orders and the floor change with every order too.
+    'cashier',
+    'floor',
     `session:${session.id}`,
     ...(session.table_id ? [`table:${session.table_id}`] : []),
   ];
@@ -177,17 +180,27 @@ export interface SubmittedRound {
 }
 
 /**
- * R1 (guest) or R2 (staff: accepted at once, stock reserved, all or nothing). `session`
+ * R1 (a guest, where staff approve first) or R2 (accepted at once, stock reserved, all or
+ * nothing: staff, and guests unless `orders.guest_approval` is on). `session`
  * must already be locked by the caller (table, then session).
  */
 export async function submitRound(
   tx: Tx,
   ctx: CommandContext,
-  input: { session: SessionRow; submitter: Submitter; lines: readonly LineInput[] },
+  input: {
+    session: SessionRow;
+    submitter: Submitter;
+    lines: readonly LineInput[];
+    /** false: paid at the till at once, so only the bill prints. */
+    printSlips?: boolean | undefined;
+  },
 ): Promise<SubmittedRound> {
   const { session, submitter } = input;
   sessionGuard(session);
-  if (submitter.kind === 'guest') {
+  // Guests' orders go straight to the kitchen (owner, Jan 2027), unless Settings asks staff first.
+  const accepted =
+    submitter.kind === 'user' || !(await readSetting(tx, 'orders.guest_approval', z.boolean()));
+  if (!accepted) {
     const { rows } = await tx.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM cl.order_rounds WHERE session_id = $1 AND status = 'pending_approval'`,
       [session.id],
@@ -201,10 +214,10 @@ export async function submitRound(
   }
   const priced = await priceLines(tx, input.lines, { orderType: session.order_type, now: ctx.now });
 
-  // Staff rounds: plan and hold the stock before taking the round number (DATABASE.md §14).
+  // Accepted rounds: plan and hold the stock first (DATABASE.md §14).
   let plan: StockPlan | null = null;
   let hold: Awaited<ReturnType<typeof holdStock>> | null = null;
-  if (submitter.kind === 'user') {
+  if (accepted) {
     plan = await planStock(
       tx,
       priced.lines.map((l) => ({
@@ -238,10 +251,9 @@ export async function submitRound(
     [session.id],
   );
   const roundNo = next[0]?.n ?? 1;
-  const businessDate = await businessDateOf(tx, ctx.now);
-  const roundRef = `R-${businessDate.slice(5, 7)}${businessDate.slice(8, 10)}-${(await tx.nextNumber('round', businessDate)).padStart(3, '0')}`;
+  // The order's number; what is added to it later says so: 8060001, 8060001-2.
+  const roundRef = roundNo === 1 ? session.session_no : `${session.session_no}-${String(roundNo)}`;
   const afterBillRequest = session.status === 'checkout_requested';
-  const accepted = submitter.kind === 'user';
   const { rows: inserted } = await tx.query<{ id: string }>(
     `INSERT INTO cl.order_rounds
        (session_id, round_no, round_ref, source, status, submitted_at, submitted_by_user_id, submitted_by_guest_token_id,
@@ -283,7 +295,7 @@ export async function submitRound(
   await orderEvent(tx, ctx, { roundId, type: 'round_submitted', actor });
   if (accepted) {
     await orderEvent(tx, ctx, { roundId, type: 'round_accepted', actor });
-    await ticketsForRound(tx, roundId, session.id, ctx.now); // K1, numbered last
+    await ticketsForRound(tx, roundId, session.id, input.printSlips ?? true); // K1, numbered last
   }
   await writeAudit(
     tx,
@@ -296,7 +308,12 @@ export async function submitRound(
     },
   );
   await publish(tx, {
-    type: accepted ? 'round.decided' : 'round.submitted',
+    // A waiter's or a guest's order rings the till's bell; one typed at the till itself does not.
+    type: !accepted
+      ? 'round.submitted'
+      : submitter.kind === 'guest' || submitter.source === 'waiter'
+        ? 'round.placed'
+        : 'round.decided',
     entityType: 'order_round',
     entityId: roundId,
     topics: [...roundTopics(session), ...(accepted ? ['kitchen'] : [])],
@@ -427,7 +444,7 @@ function isEscalated(round: RoundRow, now: Date, escalationMinutes: number): boo
 
 /**
  * D-07 acceptance scope, evaluated under the locks: owner/manager any round; waiter only
- * at a table assigned to them now; cashier takeaway and delivery, unassigned tables, and
+ * at a table assigned to them now or to nobody (owner, Dec 2026); cashier takeaway and delivery, unassigned tables, and
  * any escalated round (D-36).
  */
 export function mayDecide(
@@ -439,7 +456,10 @@ export function mayDecide(
   if (grant.scopes === 'all') return true;
   return grant.scopes.some((scope) => {
     if (scope['acceptance'] === 'assigned_tables')
-      return where.orderType === 'dine_in' && where.assignedTo === auth.user.id;
+      return (
+        where.orderType === 'dine_in' &&
+        (where.assignedTo === null || where.assignedTo === auth.user.id)
+      );
     if (scope['acceptance'] === 'cashier') {
       return where.orderType !== 'dine_in' || where.assignedTo === null || where.escalated;
     }
@@ -595,7 +615,7 @@ export async function acceptRound(
   const priceLockedLines = [...pricing.values()].filter((p) => p.locked).length;
   await orderEvent(tx, ctx, { roundId, type: 'round_accepted', actor, data: { priceLockedLines } });
   await options.beforeTicket?.();
-  await ticketsForRound(tx, roundId, session.id, ctx.now); // K1, numbered last
+  await ticketsForRound(tx, roundId, session.id); // K1, numbered last
   await writeAudit(
     tx,
     { actor, correlationId: ctx.correlationId, ...(ctx.ip ? { ip: ctx.ip } : {}) },
@@ -751,7 +771,7 @@ export async function expireUnpaidTakeaways(pool: pg.Pool, now: Date): Promise<n
         type: 'round.decided',
         entityType: 'order_round',
         entityId: id,
-        topics: [...roundTopics(session), 'cashier'],
+        topics: roundTopics(session),
       });
       const { rows: left } = await tx.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM cl.order_rounds

@@ -22,6 +22,7 @@ import { withTransaction, type Tx } from '../../src/platform/db/tx.ts';
 import { race, raceRuns, repeatRace, tally } from '../support/concurrency.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 
 const T0 = new Date('2026-10-21T13:00:00+05:00');
 let clock = T0;
@@ -178,6 +179,7 @@ const ownerAuth = () => ({
 
 beforeAll(async () => {
   fx = await identityFixture({ sessionRole: 'cl_app', now: () => clock });
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   const cat = await staff(owner, 'POST', '/menu/categories', { name: 'Drinks' }, null);
   const categoryId = String(cat.body['id']);
@@ -254,7 +256,7 @@ describe('guest rounds (R1)', () => {
     const { table, phone } = await seatedPhone();
     const before = await balanceOf(menu.beans);
     const round = await guestRound(phone, [line(menu.flatWhite, 2)]);
-    expect(round.roundRef).toMatch(/^R-\d{4}-\d{3}$/);
+    expect(round.roundRef).toMatch(/^\d{7}$/);
     expect(phone.cookies['cl_guest']).toBeDefined();
     const s = (await phone.session()).json<{
       rounds: { status: string; mine: boolean; quotedTotal: string }[];
@@ -779,18 +781,28 @@ describe('approvals queue (D-07)', () => {
       payload: { userId: wendy },
     });
     const theirs = await seatedPhone();
+    const other = await fx.addUser('xena-q', ['waiter']);
+    await owner.call({
+      method: 'PUT',
+      url: url(`/tables/${theirs.table.id}/assignment`),
+      payload: { userId: other },
+    });
+    const nobodys = await seatedPhone();
     const r1 = await guestRound(mine.phone, [line(menu.saffron)]);
     const r2 = await guestRound(theirs.phone, [line(menu.cake)]);
+    const r3 = await guestRound(nobodys.phone, [line(menu.cake)]);
     const ids = (c: Client) =>
       staff(c, 'GET', '/approvals').then((res) =>
         (res.body['items'] as { id: string; stockShort: string[] }[]).filter((x) =>
-          [r1.id, r2.id].includes(x.id),
+          [r1.id, r2.id, r3.id].includes(x.id),
         ),
       );
     const forWaiter = await ids(waiter);
-    expect(forWaiter.map((x) => x.id)).toEqual([r1.id]);
+    // Their own table and one assigned to nobody, not a colleague's.
+    expect(forWaiter.map((x) => x.id)).toEqual([r1.id, r3.id]);
     expect(forWaiter[0]?.stockShort).toEqual(['SAFFRON']);
-    expect((await ids(owner)).map((x) => x.id)).toEqual([r1.id, r2.id]);
+    expect((await ids(owner)).map((x) => x.id)).toEqual([r1.id, r2.id, r3.id]);
+    expect((await staff(waiter, 'POST', `/rounds/${r3.id}/accept`, {})).status).toBe(200);
   });
 });
 

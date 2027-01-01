@@ -6,6 +6,7 @@
 import { messageOf } from '../../api/client.ts';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { usePrinterStatus, usePrintJobs, usePrintWrite, type PrintJob } from './printing-api.ts';
+import { clockFormat } from '../../branding/clock.ts';
 
 const STATUS: Record<PrintJob['status'], { text: string; chip: string }> = {
   queued: { text: 'Waiting', chip: 'chip chip-info' },
@@ -15,7 +16,7 @@ const STATUS: Record<PrintJob['status'], { text: string; chip: string }> = {
   uncertain: { text: 'Did it print?', chip: 'chip chip-warning' },
 };
 
-const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const time = clockFormat({ hour: '2-digit', minute: '2-digit' });
 
 export function PrintJobsScreen() {
   const writes = useWritesAllowed();

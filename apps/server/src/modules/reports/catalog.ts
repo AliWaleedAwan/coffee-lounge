@@ -27,7 +27,7 @@ import {
 } from './money.ts';
 import { readLedger } from '../ledger/index.ts';
 import { auditEvents, staffActivity } from './people.ts';
-import { counts, onHand, purchases, usage, waste, WASTE_KINDS } from './stock.ts';
+import { counts, onHand, purchases, purchasesBy, usage, waste, WASTE_KINDS } from './stock.ts';
 import { listExpenses } from '../expenses/index.ts';
 import type { Decimal } from '@cl/shared';
 
@@ -418,7 +418,7 @@ export const deliveriesReport: ReportDefinition<z.infer<typeof deliveriesFilter>
 
 export const operatingResultReport: ReportDefinition<z.infer<typeof periodFilter>> = {
   key: 'operating-result',
-  formats: ['pdf'],
+  formats: ['xlsx', 'pdf'],
   title: 'Recorded operating result',
   permission: 'reports.profit',
   filters: periodFilter,
@@ -672,6 +672,68 @@ export const purchasesReport: ReportDefinition<z.infer<typeof purchasesFilter>> 
   rows: (ctx, f) => purchases(ctx.db, f),
 };
 
+const purchasedFilter = z
+  .object({
+    ...period,
+    stockCategory: z.string().max(60).optional(),
+    inventoryItemId: id.optional(),
+    supplierId: id.optional(),
+  })
+  .strict();
+const purchasedCost: Column = {
+  key: 'cost',
+  label: 'Cost',
+  kind: 'money',
+  needs: COSTS,
+  formula: 'Σ receipt lines of posted receipts (reversed ones count for nothing)',
+};
+const receiptCount: Column = {
+  key: 'receipts',
+  label: 'Receipts',
+  kind: 'int',
+  total: 'none',
+  formula: 'posted receipts with it on; one receipt can hold several',
+};
+
+export const purchasesByDayReport: ReportDefinition<z.infer<typeof purchasedFilter>> = {
+  key: 'purchases-by-day',
+  title: 'Purchases by day',
+  permission: 'reports.inventory',
+  filters: purchasedFilter,
+  columns: [
+    { key: 'date', label: 'Business date', kind: 'date', total: 'none' },
+    { ...receiptCount, total: 'sum', formula: 'posted receipts of the day' },
+    purchasedCost,
+  ],
+  rows: (ctx, f) => purchasesBy(ctx.db, 'day', f),
+};
+
+export const purchasesByCategoryReport: ReportDefinition<z.infer<typeof purchasedFilter>> = {
+  key: 'purchases-by-category',
+  title: 'Purchases by category',
+  permission: 'reports.inventory',
+  filters: purchasedFilter,
+  columns: [text('category', 'Stock category'), receiptCount, purchasedCost],
+  rows: (ctx, f) => purchasesBy(ctx.db, 'category', f),
+};
+
+export const purchasesByItemReport: ReportDefinition<z.infer<typeof purchasedFilter>> = {
+  key: 'purchases-by-item',
+  title: 'Purchases by item',
+  permission: 'reports.inventory',
+  filters: purchasedFilter,
+  rowId: 'item_id',
+  columns: [
+    text('item', 'Stock item'),
+    text('category', 'Stock category'),
+    qty('qty', 'Bought', 'in the unit of each item, so not added up'),
+    text('unit', 'Unit'),
+    receiptCount,
+    purchasedCost,
+  ],
+  rows: (ctx, f) => purchasesBy(ctx.db, 'item', f),
+};
+
 const staffFilter = z.object({ ...period, staffId: id.optional() }).strict();
 export const staffActivityReport: ReportDefinition<z.infer<typeof staffFilter>> = {
   key: 'staff-activity',
@@ -709,7 +771,7 @@ export const auditReport: ReportDefinition<z.infer<typeof auditFilter>> = {
   key: 'audit-log',
   title: 'Audit log',
   permission: 'audit.read',
-  formats: ['csv'],
+  mailedAs: 'csv',
   filters: auditFilter,
   columns: [
     text('at', 'When (shop clock)'),
@@ -745,6 +807,9 @@ export const REPORTS = [
   onHandReport,
   countsReport,
   purchasesReport,
+  purchasesByDayReport,
+  purchasesByCategoryReport,
+  purchasesByItemReport,
   staffActivityReport,
   auditReport,
   billLinesReport,

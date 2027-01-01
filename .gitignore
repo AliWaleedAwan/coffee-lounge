@@ -5,6 +5,7 @@ out/
 coverage/
 test-results/
 playwright-report/
+*.claude
 *.tsbuildinfo
 
 # local environment and secrets (never committed)

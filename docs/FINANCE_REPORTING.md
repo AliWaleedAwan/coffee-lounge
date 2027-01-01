@@ -69,8 +69,9 @@ The ledger records **money movements** with a link to their source. Every row ha
 | Business event | Ledger entry | Direction | Channel |
 |---|---|---|---|
 | Payment received | `sale_receipt` | in | cash / card / transfer (+ provider) |
+| Tip with a payment (D-28) | `tip` | in | the payment's |
 | Refund paid | `refund` | out | method used |
-| Payment method correction | `reversal` of the original + new `sale_receipt` | out / in | both |
+| Payment method correction | `reversal` of the original + new `sale_receipt`; the same for its tip (`tip`) | out / in | both |
 | Purchase receipt paid at receipt | `purchase_payment` | out | channel chosen |
 | Expense recorded | `expense` | out | `paid_via` |
 | Expense voided | `reversal` | in | same |
@@ -85,6 +86,7 @@ Ledger entries are never edited. Owners "edit" by posting a reversal and a new e
 ```text
 Expected cash = opening float
               + cash payments received in this shift (incl. COD handed over)
+              + cash tips (the staff's money, in the drawer until paid out)
               − cash refunds paid in this shift
               + paid-in − paid-out
 Variance      = counted cash − expected cash
@@ -97,26 +99,28 @@ Card and transfer totals are shown for checking against the HBL terminal settlem
 | Report | Main filters | Permission | Exports |
 |---|---|---|---|
 | Owner overview (dashboard) | Period + comparison period | `reports.sales` (+ `reports.profit` for margin tiles) | PDF |
-| Sales summary | Period, order type, category, item, staff, payment method | `reports.sales` | CSV, PDF |
-| Sales by item / category | Same | `reports.sales` | CSV, PDF |
-| Sales by hour / day | Same | `reports.sales` | CSV, PDF |
-| Item popularity × margin (menu engineering) | Period, category | `reports.profit` | CSV, PDF |
-| Gross profit & margin | Period, order type, category | `reports.profit` | CSV, PDF |
-| Discounts, comps & refunds | Period, staff, reason | `reports.sales` | CSV, PDF |
-| Payment mix & collections | Period, method, provider | `reports.sales` | CSV, PDF |
-| Day-end report | Business date | `reports.sales` | PDF (printable 80 mm summary too) |
+| Sales summary | Period, order type, category, item, staff, payment method | `reports.sales` | Excel, PDF, CSV |
+| Sales by item / category | Same | `reports.sales` | Excel, PDF, CSV |
+| Sales by hour / day | Same | `reports.sales` | Excel, PDF, CSV |
+| Item popularity × margin (menu engineering) | Period, category | `reports.profit` | Excel, PDF, CSV |
+| Gross profit & margin | Period, order type, category | `reports.profit` | Excel, PDF, CSV |
+| Discounts, comps & refunds | Period, staff, reason | `reports.sales` | Excel, PDF, CSV |
+| Payment mix & collections | Period, method, provider | `reports.sales` | Excel, PDF, CSV |
+| Day-end report | Business date | `reports.sales` | Excel, PDF (printable 80 mm summary too) |
 | Cash shift report | Shift | `cash_shifts.operate` (own) / `reports.sales` | PDF, 80 mm print |
-| Delivery report | Period, rider, outcome | `reports.sales` | CSV, PDF |
-| Inventory usage | Period, item, category | `reports.inventory` | CSV, PDF |
-| Waste & expiry | Period, kind, reason, item | `reports.inventory` | CSV, PDF |
-| Stock on hand & valuation | As of now | `reports.inventory` + `inventory.cost_view` for values | CSV, PDF |
-| Stock counts & variances | Count | `reports.inventory` | CSV, PDF |
-| Purchases (receipts) | Period, supplier, item | `reports.inventory` | CSV, PDF |
-| Expenses | Period, category | `expenses.read` | CSV, PDF |
-| Recorded operating result | Period | `reports.profit` | PDF |
-| Ledger | Period, type, channel | `ledger.read` | CSV, PDF |
-| Staff activity | Period, user | `reports.staff` | CSV, PDF |
-| Audit log | Period, user, entity | `audit.read` | CSV |
+| Delivery report | Period, rider, outcome | `reports.sales` | Excel, PDF, CSV |
+| Inventory usage | Period, item, category | `reports.inventory` | Excel, PDF, CSV |
+| Waste & expiry | Period, kind, reason, item | `reports.inventory` | Excel, PDF, CSV |
+| Stock on hand & valuation | As of now | `reports.inventory` + `inventory.cost_view` for values | Excel, PDF, CSV |
+| Stock counts & variances | Count | `reports.inventory` | Excel, PDF, CSV |
+| Purchases (receipts) | Period, supplier, item | `reports.inventory` | Excel, PDF, CSV |
+| Purchases by day / category / item | Period, stock category, stock item, supplier | `reports.inventory` (+ `inventory.cost_view` for cost) | Excel, PDF, CSV |
+| Day-wise sale / purchase files (§8.1) | Month | `reports.sales` / `reports.inventory`, with `reports.export` and `inventory.cost_view` | Excel, PDF |
+| Expenses | Period, category | `expenses.read` | Excel, PDF, CSV |
+| Recorded operating result | Period | `reports.profit` | Excel, PDF |
+| Ledger | Period, type, channel | `ledger.read` | Excel, PDF, CSV |
+| Staff activity | Period, user | `reports.staff` | Excel, PDF, CSV |
+| Audit log | Period, user, entity | `audit.read` | Excel, PDF, CSV |
 
 **Every report footer** states: period and business-day rule, filters applied, the formula of each total, COGS coverage when costs appear, and the generation time.
 
@@ -124,15 +128,27 @@ Card and transfer totals are shown for checking against the HBL terminal settlem
 
 ## 7. Day-end report (content)
 
-Business date · gross sales, discounts (promotions / manual / comps), refunds, net sales, cash rounding · orders, AOV, by order type · payment mix (cash, card, each transfer provider) · open bills still unsettled (count and value) · outstanding COD by rider · cash shifts with variances · voids and waste (count, cost) · top 10 items · COGS coverage and gross margin (if permitted) · alerts open at day end (stock, backups).
+Business date · gross sales, discounts (promotions / manual / comps), refunds, net sales, cash rounding · orders, AOV, by order type · payment mix (cash, card, each transfer provider) · tips for the staff, apart from sales · open bills still unsettled (count and value) · outstanding COD by rider · cash shifts with variances · voids and waste (count, cost) · top 10 items · COGS coverage and gross margin (if permitted) · alerts open at day end (stock, backups).
 
 ## 8. Exports and scheduled e-mails (PROVISIONAL D-20)
 
 - **CSV:** UTF-8 with BOM (opens correctly in Excel), comma-separated, ISO dates, amounts as plain decimals without thousands separators, one header row, filter summary in the file name.
 - **PDF:** branded header (logo + shop name), A4 portrait (landscape for wide tables), page numbers, footer as in §6, generated on the server without internet.
+- **Excel (owner, Dec 2026):** the same rows and totals as numbers and dates, in the colours of the shop's month files; a second sheet, Notes, says how the figures are worked out. Made by the server itself (`reports/xlsx/`), without a library.
 - **Schedules:** owner sets report type, filters, recipients, frequency (daily/weekly/monthly) and send time. The worker generates the PDF for the **completed** period after the business day ends, then queues one e-mail per recipient.
 - **Offline:** e-mails stay **queued** with visible status and are retried with backoff when the internet returns. Delivery is at-least-once (a rare duplicate is possible); a stable Message-ID helps mail clients de-duplicate.
 - Exports and schedule changes are permission-checked and audited.
+
+### 8.1 Day-wise sale and purchase files (owner, Dec 2026)
+
+Four Excel files kept in folders of the shop PC (`reports.sale_folder`, `reports.purchase_folder`): sale and purchase, each by category and by item. One sheet a month ("DEC 26"), newest first, one row a day, in the layout and colours of the shop's own files; `Items Wise Sale Details.xlsx` and `Items Wise Purchase Details.xlsx` are continued when they are already in the folder (a copy is kept once as "… (before Coffee Lounge).xlsx"). Other sheets keep their content. The file opens in Excel's normal view: the shop's own file was kept in Page Break Preview, which shows "Page 1" and blue lines over the figures.
+
+- **Update today** writes the row of the current **business day**, and any day since the last update that was not finished. Only those days are read from the database. A finished day is written again only when one of its purchase receipts was reversed later.
+- **Sale:** a column holds gross sales at menu price; Sale = their sum; Discount = promotions, manual discounts, comps **and refunds** of the day; Total sale = net sales as in "Sales by day"; Purchase = the day's posted receipts; Profit = Total sale − Purchase (cash view of the day, not the gross profit of §3). Expenses are not included.
+- **Purchase:** posted receipts by stock category (none: "Mixed") or stock item.
+- The category files have a column for **every** category in use, sold or bought or not, also in a sheet that was started without them; they are added at the next Update today. Notes beside and below the table stay. Two categories with nearly the same name get a column each; a heading of the shop's own with nearly the same name is used. A new category or item gets a new column before the totals. Columns added by hand are kept, and so is a figure typed by hand where the app has nothing for that day.
+- The reports Sales by category and Purchases by category list every category in use too, with zeros where nothing was sold or bought. Purchases narrowed to an item or supplier, and sales narrowed to an item, list only what was found.
+- Written days are kept in `cl.report_month_days`, so a lost or moved file is filled again.
 
 ## 9. Open points for review R4
 

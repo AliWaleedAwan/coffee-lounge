@@ -166,6 +166,7 @@ export async function readBill(db: Queryable, sessionId: string) {
       session_status: string;
       order_type: string;
       table_name: string | null;
+      location: string | null;
       table_id: string | null;
       customer_name: string | null;
       settled_at: Date | null;
@@ -175,7 +176,7 @@ export async function readBill(db: Queryable, sessionId: string) {
             i.discount_total::text, i.rounding_adjustment::text, i.total::text, i.paid_total::text,
             i.business_date, i.settled_at,
             s.session_no, s.status AS session_status, s.order_type, s.table_id::text, t.name AS table_name,
-            s.customer_name
+            COALESCE(s.location, t.area) AS location, s.customer_name
        FROM cl.invoices i JOIN cl.dining_sessions s ON s.id = i.session_id
        LEFT JOIN cl.dining_tables t ON t.id = s.table_id
       WHERE i.session_id = $1`,
@@ -243,11 +244,13 @@ export async function readBill(db: Queryable, sessionId: string) {
     tendered: string | null;
     change_due: string | null;
     reference: string | null;
+    tip: string | null;
     received_by: string;
     created_at: Date;
   }>(
     `SELECT p.id::text, p.method, p.transfer_provider, p.amount::text, p.tendered::text, p.change_due::text,
-            p.reference, u.display_name AS received_by, p.created_at
+            p.reference, u.display_name AS received_by, p.created_at,
+            (SELECT x.amount::text FROM cl.tips x WHERE x.payment_id = p.id) AS tip
        FROM cl.payments p JOIN cl.users u ON u.id = p.received_by
       WHERE p.invoice_id = $1 ORDER BY p.id`,
     [inv.id],
@@ -283,6 +286,7 @@ export async function readBill(db: Queryable, sessionId: string) {
       orderType: inv.order_type,
       tableId: inv.table_id,
       tableName: inv.table_name,
+      location: inv.location,
       customerName: inv.customer_name,
     },
     lines: bill.lines.map((l) => ({
@@ -310,6 +314,8 @@ export async function readBill(db: Queryable, sessionId: string) {
       tendered: p.tendered,
       change: p.change_due,
       reference: p.reference,
+      /** For the staff, on top of the amount. */
+      tip: p.tip,
       receivedBy: p.received_by,
       at: p.created_at.toISOString(),
     })),

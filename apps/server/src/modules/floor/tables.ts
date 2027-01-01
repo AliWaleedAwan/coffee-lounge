@@ -69,7 +69,7 @@ export async function listTables(db: Queryable) {
        FROM cl.dining_tables t
        LEFT JOIN cl.qr_entry_points q ON q.table_id = t.id AND q.is_active
       WHERE t.archived_at IS NULL
-      ORDER BY t.sort, t.code`,
+      ORDER BY t.sort, nullif(substring(t.code from '[0-9]+'), '')::numeric NULLS LAST, t.code`,
   );
   return rows.map((r) => ({
     id: r.id,
@@ -338,7 +338,7 @@ export async function listEntryPoints(db: Queryable) {
   }>(
     `SELECT q.id::text, q.kind, q.label, t.code AS table_code, q.created_at
        FROM cl.qr_entry_points q LEFT JOIN cl.dining_tables t ON t.id = q.table_id
-      WHERE q.is_active ORDER BY q.kind DESC, t.sort, t.code`,
+      WHERE q.is_active ORDER BY q.kind DESC, t.sort, nullif(substring(t.code from '[0-9]+'), '')::numeric NULLS LAST, t.code`,
   );
   return rows.map((r) => ({
     id: r.id,

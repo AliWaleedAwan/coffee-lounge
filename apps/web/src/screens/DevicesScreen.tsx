@@ -1,11 +1,14 @@
 /** Devices (API.md §5: devices.manage): one-time registration codes, list, revoke. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QrCode } from './floor/qr.tsx';
+import { ConnectGuide } from './devices/ConnectGuide.tsx';
 import { useState, type SubmitEvent } from 'react';
 import { api, messageOf } from '../api/client.ts';
 import type { DeviceInfo } from '../auth/session.ts';
 import { Field, SelectField } from '../components/Field.tsx';
 import { useWritesAllowed } from '../connection/ConnectionBanner.tsx';
 import { useSignedIn } from './Shell.tsx';
+import { clockFormat } from '../branding/clock.ts';
 
 interface ListedDevice extends DeviceInfo {
   lastSeenAt: string | null;
@@ -25,12 +28,82 @@ const OWNERSHIP_OPTIONS = [
 ] as const;
 
 const KIND_LABEL = Object.fromEntries(KIND_OPTIONS.map((o) => [o.value, o.label]));
-const time = new Intl.DateTimeFormat('en-GB', {
+const time = clockFormat({
   day: 'numeric',
   month: 'short',
   hour: '2-digit',
   minute: '2-digit',
 });
+
+/** The addresses to type or scan on a phone (owner's request, Jan 2027). */
+function ShopAddresses() {
+  const addresses = useQuery({
+    queryKey: ['devices', 'addresses'],
+    queryFn: ({ signal }) =>
+      api<{ order: string | null; staff: string | null }>('/devices/addresses', { signal }),
+    meta: { topics: [] },
+  });
+  const a = addresses.data;
+  return (
+    <section className="card stack" aria-labelledby="addresses-head">
+      <h2 id="addresses-head">Open the app on a phone</h2>
+      {addresses.isError ? (
+        <div role="alert" className="banner banner-danger">
+          {messageOf(addresses.error)}
+        </div>
+      ) : null}
+      {a && (!a.order || !a.staff) ? (
+        <p className="banner banner-warning">
+          This PC has no network address. Connect it to the shop Wi-Fi or router, then open this
+          page again.
+        </p>
+      ) : null}
+      {a?.order && a.staff ? (
+        <div className="row">
+          <div className="setup-qr">
+            <QrCode text={a.order} label="QR code to open the order page" />
+            <p>
+              <strong>To order</strong>: anyone, no login
+              <br />
+              <span className="address">{a.order}</span>
+            </p>
+          </div>
+          <div className="setup-qr">
+            <QrCode text={a.staff} label="QR code to open the staff app" />
+            <p>
+              <strong>Staff app</strong>: after the 3 steps below
+              <br />
+              <span className="address">{a.staff}</span>
+            </p>
+          </div>
+        </div>
+      ) : null}
+      <details>
+        <summary>The phone says “This site can’t be reached”</summary>
+        <ol>
+          <li>Join the phone to the same Wi-Fi as this PC, and switch its mobile data off.</li>
+          <li>Keep this PC on and awake, with Coffee Lounge running.</li>
+          <li>
+            Type the order address above, with <strong>http://</strong> in front, in the
+            phone&apos;s browser.
+          </li>
+          <li>
+            Still nothing: on this PC open Windows Settings → Network &amp; internet → the Wi-Fi or
+            Ethernet → choose <strong>Private network</strong>.
+          </li>
+          <li>
+            Still nothing: a guest Wi-Fi often keeps phones away from the PC. Use the router&apos;s
+            main Wi-Fi, or switch off “AP isolation” on the router.
+          </li>
+          <li>
+            The address here can change when the router restarts. Ask whoever set up the router to
+            give this PC a fixed address.
+          </li>
+        </ol>
+      </details>
+    </section>
+  );
+}
 
 export function DevicesScreen() {
   const client = useQueryClient();
@@ -46,7 +119,7 @@ export function DevicesScreen() {
   const [ownership, setOwnership] = useState<string>('shop');
   const createCode = useMutation({
     mutationFn: () =>
-      api<{ code: string; expiresAt: string }>('/devices/registration-codes', {
+      api<{ code: string; expiresAt: string; setupUrl?: string }>('/devices/registration-codes', {
         method: 'POST',
         body: { deviceName: deviceName.trim(), kind, ownership },
       }),
@@ -68,10 +141,13 @@ export function DevicesScreen() {
   return (
     <>
       <h1>Devices</h1>
+      <ShopAddresses />
+      <ConnectGuide />
       <section className="card stack" aria-labelledby="new-code">
-        <h2 id="new-code">Register a new device</h2>
+        <h2 id="new-code">Step 2: make a code for the new device</h2>
         <p className="muted">
-          Create a code here, then open the app on the new device and enter it within 10 minutes.
+          The code works once, for 10 minutes. Scan its QR code with the phone, or type the code in
+          the app on the device.
         </p>
         <form className="stack" onSubmit={submit} noValidate>
           <Field
@@ -112,6 +188,15 @@ export function DevicesScreen() {
               {createCode.data.code}
             </p>
             <p>Valid until {time.format(new Date(createCode.data.expiresAt))}, once.</p>
+            {createCode.data.setupUrl ? (
+              <div className="setup-qr">
+                <QrCode text={createCode.data.setupUrl} label="QR code to set up the phone" />
+                <p>
+                  <strong>Step 3:</strong> with the phone on the shop Wi-Fi, scan this with its
+                  camera and tap the two buttons on the page that opens.
+                </p>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </section>

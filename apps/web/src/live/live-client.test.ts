@@ -127,6 +127,16 @@ describe('live client', () => {
     expect(h.calls).toHaveLength(1); // no reconnection attempt
   });
 
+  it('replaces a stream that went silent, and refetches (a phone that slept)', async () => {
+    const first = streamResponse();
+    const second = streamResponse();
+    const h = harness([() => first.response, () => second.response], { staleMs: 60 });
+    active = h.client;
+    h.client.start();
+    await until(() => h.calls.length >= 2 && h.log.includes('resync'));
+    expect(h.log.slice(0, 4)).toEqual(['open', 'lost', 'open', 'resync']);
+  });
+
   it('does not retry a refused stream (401/403)', async () => {
     const h = harness([() => new Response(null, { status: 403 })]);
     active = h.client;
@@ -155,7 +165,7 @@ describe('live client', () => {
       h.client.start();
       await until(() => h.log.includes('open'));
       expect(h.log).toEqual(['lost', 'open', 'resync']);
-      expect(timeouts.slice(0, 3)).toEqual([100, 200, 300]); // doubled, capped
+      expect(timeouts.filter((ms) => ms !== 45_000).slice(0, 3)).toEqual([100, 200, 300]); // doubled, capped
     } finally {
       spy.mockRestore();
     }

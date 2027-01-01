@@ -524,7 +524,7 @@ CREATE TABLE cl.staff_profiles (                               -- (M) riders: no
 
 CREATE TABLE cl.dining_sessions (                              -- (M) one per visit/order, all order types
   id                    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  session_no            text NOT NULL UNIQUE,                 -- 'S-20261019-0031'
+  session_no            text NOT NULL UNIQUE,                 -- '8060001', from cl.order_numbers
   order_type            text NOT NULL CHECK (order_type IN ('dine_in','takeaway','delivery')),
   table_id              bigint REFERENCES cl.dining_tables,
   entry_point_id        bigint REFERENCES cl.qr_entry_points,
@@ -543,7 +543,7 @@ CREATE TABLE cl.dining_sessions (                              -- (M) one per vi
   close_reason          text,
   business_date         date NOT NULL,                        -- business date of opening
   pii_redacted_at       timestamptz,                          -- D-25
-  CHECK ((order_type = 'dine_in') = (table_id IS NOT NULL)),
+  CHECK (table_id IS NULL OR order_type = 'dine_in'),         -- service has no table (0047)
   CHECK ((status IN ('settled','cancelled')) = (closed_at IS NOT NULL)),
   CHECK ((opened_via = 'staff') = (opened_by_user_id IS NOT NULL))
 );
@@ -1042,7 +1042,7 @@ CREATE TABLE cl.expense_categories (                           -- (M)
 CREATE TABLE cl.ledger_entries (                               -- (A)
   id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   entry_no          text   NOT NULL UNIQUE,
-  entry_type        text   NOT NULL CHECK (entry_type IN ('sale_receipt','refund','purchase_payment','expense',
+  entry_type        text   NOT NULL CHECK (entry_type IN ('sale_receipt','tip','refund','purchase_payment','expense',
                                                            'cash_in','cash_out','adjustment','reversal')),
   direction         text   NOT NULL CHECK (direction IN ('in','out')),
   amount            cl.amount NOT NULL CHECK (amount > 0),
@@ -1242,7 +1242,7 @@ GRANT DELETE ON cl.purchase_receipt_lines, cl.recipe_components, cl.stock_count_
 **Global lock order** (every multi-row transaction locks in this order to prevent deadlocks):
 `dining_tables → table_assignments → dining_sessions → delivery_orders → order_rounds → order_lines → inventory_balances (ascending item_id) → inventory_lots (ascending id) → stock_reservations → invoices → expenses → cash_shifts → document_counters`.
 
-Transaction contents for submit, accept (with the D-07 scope check), Picked up, cancel, lock bill, take payment, Accept & pay, dispatch, rider return, post receipt and post count are specified step by step in [ORDER_STATE_MACHINE.md](ORDER_STATE_MACHINE.md) §8 and `docs/phase-0/03-data-model.md` §3.5.
+Transaction contents for submit, accept (with the D-07 scope check), Picked up, cancel, lock bill, take payment, Accept & pay, dispatch, rider return, post receipt and post count are specified step by step in [ORDER_STATE_MACHINE.md](ORDER_STATE_MACHINE.md) §8.
 
 ## 15. Implementation notes (changes made while building)
 
@@ -1286,6 +1286,11 @@ Transaction contents for submit, accept (with the D-07 scope check), Picked up, 
 | 31 Oct 2026 | 0031 | `backup_runs` adds `drive_id` / `drive_label` (the rotating drive a run wrote to, from `CoffeeLounge\\drive.json`), `source_run_id` (the dump a test restore or an off-site copy came from) and `pruned_at` (removed by retention). New `offsite_target` (one row: https endpoint, region, bucket, folder, key ID, `secret_sealed`, version) | A swap is recognised by the drive's own id; a test restore and a copy point at the dump they used; pruned runs stay as history |
 | 31 Oct 2026 | — | No migration in step 7.3. The nightly dump now keeps the grants (only `--no-owner`), so a dump restored onto a replacement PC gives `cl_app` exactly the rights it had; the test restore still restores without them | A restore must give back a working system, not only the data |
 | 26 Oct 2026 | — | No migration in step 4.8. **Lock order (§14):** activating a recipe locks its ingredients' `inventory_items` rows for share, so an ingredient cannot be archived (which locks the item for update) while a recipe using it goes live; adding a modifier rule does the same for its ingredients | The archive check and the activation check could otherwise both pass at once |
+| 1 Nov 2026 | 0032 | The owner may give any permission: triggers `role_permissions_check` and `user_permission_overrides_check` removed, overriding RBAC.md's ✕ and 🔒; policy rows stay as advice, and the service lets only an owner grant those. `assets.categories` extended. `cl.demo_state` and `cl.wipe_demo_data()` (docs/phase-8/DEMO.md). |
+| 31 Dec 2026 | 0045 | New `report_month_days (file, business_date, amounts jsonb, is_final, written_at)`, one row per day written in a day-wise Excel file; settings `reports.sale_folder` and `reports.purchase_folder` | Owner's request: a click reads only unfinished days, and a lost file is filled again (FINANCE_REPORTING.md §8.1). A copy of figures, not their source |
+| 1 Jan 2027 | 0046 | New sequence `order_numbers` (order numbers: one count, no date). `order_rounds`: an accepted guest round may have no `decided_by`. `qr_entry_points.kind` adds `self_order`; `print_jobs.document_type` adds `order_slip` (the customer's slip, `document_id` = the round's id). Settings `orders.next_number`, `orders.guest_approval`, `printing.slip_style` | Owner's requests: order without a login, two slips for each order, numbers without a date. Earlier orders keep the numbers they have |
+| 2 Jan 2027 | 0047 | `dining_sessions`: a dine-in order may have no table (`session_table_is_dine_in`). New append-only `tips (payment_id, amount)`; `ledger_entries.entry_type` adds `tip`, posted by triggers on a tip and on a corrected payment method; `cash_shift_figures` counts cash tips in the expected cash and adds `cash_tips`, `other_tips`. Setting `delivery.locations` | Owner's requests: service orders and deliveries at the till, tips apart from sales |
+| 2 Jan 2027 | 0048 | `system.update` is no longer protected and is granted to the manager role | Owner's request: a manager may install updates |
 
 ## 16. Open points for review R1
 
@@ -1293,4 +1298,4 @@ Transaction contents for submit, accept (with the D-07 scope check), Picked up, 
 2. Modifier price deltas are **≥ 0**. Is a negative modifier ever needed (e.g., "no milk −Rs 50")?
 3. `tax_total` is constrained to 0. Enabling tax in future requires a deliberate migration (by design, DEC-13).
 4. Refunds require **approver ≠ requester** (D-13). If the owner is the only person with refund rights, the owner cannot refund alone; a cashier must request it and the owner approves. Confirm, or allow owner self-approval with a mandatory reason.
-5. Session numbering `S-YYYYMMDD-NNNN`, round `R-MMDD-NNN`, ticket `K-MMDD-NNN`, invoice `INV-YYYY-NNNNNN`, refund `RF-YYYY-NNNNN`, receipt `GRN-YYYY-NNNNN`. Confirm or supply a preferred format.
+5. Order, round and ticket numbers: decided Jan 2027, one running count without a date (0046). Invoice `INV-YYYY-NNNNNN`, refund `RF-YYYY-NNNNN`, receipt `GRN-YYYY-NNNNN`. Confirm or supply a preferred format.

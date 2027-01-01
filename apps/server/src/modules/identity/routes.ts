@@ -3,6 +3,7 @@
  * Registered inside the staff API scope after registerStaffAuth.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { shopBase } from '../../platform/shop-address.ts';
 import type pg from 'pg';
 import { z } from 'zod';
 import type { Queryable } from '../../platform/db/pool.ts';
@@ -48,7 +49,10 @@ async function meFor(db: Queryable, auth: identity.AuthContext) {
     permissions: describePermissions(auth.permissions),
     discountLimitPercent: rows[0]?.limit ?? null,
     device: auth.device,
-    mustChangePassword: auth.user.mustChangePassword,
+    // A waiter on a waiter device comes in by name and PIN: the first password is not used there.
+    mustChangePassword:
+      auth.user.mustChangePassword &&
+      !(auth.device.kind === 'waiter' && rows[0]?.roles.join() === 'waiter'),
   };
 }
 
@@ -86,6 +90,10 @@ async function guarded<T>(
 export interface IdentityRouteOptions {
   pool: pg.Pool;
   secureCookies: boolean;
+  /** For the phone setup QR code: `http://<shop address>:8080` (floor routes, same rule). */
+  guestBaseUrl?: string | undefined;
+  customerPort?: number | undefined;
+  staffPort?: number | undefined;
 }
 
 export async function identityRoutes(
@@ -118,9 +126,22 @@ export async function identityRoutes(
         body,
         factsOf(request),
       );
-      return reply.code(201).send(result);
+      const base = shopBase(request, options.guestBaseUrl, options.customerPort);
+      return reply.code(201).send({
+        ...result,
+        ...(base ? { setupUrl: `${base}/staff-setup?code=${result.code}` } : {}),
+      });
     },
   );
+
+  /** What a phone or tablet on the shop Wi-Fi opens: to order, and for the staff app. */
+  app.get('/devices/addresses', { config: { permission: 'devices.manage' } }, async (request) => {
+    const base = shopBase(request, options.guestBaseUrl, options.customerPort);
+    return {
+      order: base ? `${base}/self-order` : null,
+      staff: base ? `https://${new URL(base).hostname}:${String(options.staffPort ?? 8443)}` : null,
+    };
+  });
 
   app.post('/devices/register', { config: { auth: 'public' } }, async (request, reply) => {
     const { token, device } = await guarded(registerThrottle, request, reply, () => {
@@ -130,6 +151,19 @@ export async function identityRoutes(
       );
       return identity.registerDevice(pool, body.code, factsOf(request));
     });
+    setDeviceCookie(reply, token, secureCookies);
+    return reply.code(201).send(device);
+  });
+
+  // The counter PC itself: no code needed (identity service, registerThisPc).
+  app.get('/devices/this-pc', { config: { auth: 'public' } }, async (request) => ({
+    available: await identity.thisPcCanRegister(pool, request.ip),
+  }));
+
+  app.post('/devices/register-this-pc', { config: { auth: 'public' } }, async (request, reply) => {
+    const { token, device } = await guarded(registerThrottle, request, reply, () =>
+      identity.registerThisPc(pool, factsOf(request)),
+    );
     setDeviceCookie(reply, token, secureCookies);
     return reply.code(201).send(device);
   });
@@ -167,6 +201,31 @@ export async function identityRoutes(
     );
     const { token, userId } = await guarded(loginThrottle, request, reply, () =>
       identity.pinSwitch(pool, deviceOf(request), body, factsOf(request)),
+    );
+    setSessionCookie(reply, token, secureCookies);
+    return meFor(pool, await contextFor(pool, request, token, userId));
+  });
+
+  // Waiter phones and tablets: tap a name, and the PIN if there is one (Dec 2026).
+  app.get('/auth/waiters', { config: { auth: 'device' } }, async (request) =>
+    identity.waitersOn(pool, deviceOf(request)),
+  );
+
+  app.post('/auth/waiter-login', { config: { auth: 'device' } }, async (request, reply) => {
+    const body = parseInput(
+      z
+        .object({
+          username,
+          pin: z
+            .string()
+            .regex(/^\d{4,6}$/)
+            .optional(),
+        })
+        .strict(),
+      request.body,
+    );
+    const { token, userId } = await guarded(loginThrottle, request, reply, () =>
+      identity.waiterLogin(pool, deviceOf(request), body, factsOf(request)),
     );
     setSessionCookie(reply, token, secureCookies);
     return meFor(pool, await contextFor(pool, request, token, userId));
@@ -225,8 +284,8 @@ export async function identityRoutes(
   });
 
   // ------------------------------------------------------------ users and permissions
-  app.get('/users', { config: { permission: 'users.manage' } }, async () => ({
-    items: await identity.listUsers(pool),
+  app.get('/users', { config: { permission: 'users.manage' } }, async (request) => ({
+    items: await identity.listUsers(pool, authOf(request)),
   }));
 
   app.post('/users', { config: { permission: 'users.manage' } }, async (request, reply) => {
@@ -274,6 +333,7 @@ export async function identityRoutes(
     { config: { permission: 'users.manage' } },
     async (request) => {
       const params = parseInput(z.object({ userId: id }), request.params);
+      await identity.requireVisible(pool, authOf(request), params.userId);
       return {
         permissions: describePermissions(await loadEffectivePermissions(pool, params.userId)),
       };
@@ -303,8 +363,8 @@ export async function identityRoutes(
   );
 
   // ------------------------------------------------------------ users & roles screen (step 5.5)
-  app.get('/access/catalog', { config: { permission: 'users.manage' } }, async () =>
-    identity.accessCatalog(pool),
+  app.get('/access/catalog', { config: { permission: 'users.manage' } }, async (request) =>
+    identity.accessCatalog(pool, authOf(request)),
   );
 
   app.get(
@@ -312,6 +372,7 @@ export async function identityRoutes(
     { config: { permission: 'users.manage' } },
     async (request) => {
       const params = parseInput(z.object({ userId: id }), request.params);
+      await identity.requireVisible(pool, authOf(request), params.userId);
       return { items: await identity.listOverrides(pool, params.userId) };
     },
   );
@@ -374,6 +435,17 @@ export async function identityRoutes(
         { ...params, granted: false, reason: query.reason },
         factsOf(request),
       );
+      return reply.code(204).send();
+    },
+  );
+
+  app.put(
+    '/users/:userId/pin',
+    { config: { permission: 'users.manage' } },
+    async (request, reply) => {
+      const params = parseInput(z.object({ userId: id }), request.params);
+      const body = parseInput(z.object({ pin: z.string().nullable() }).strict(), request.body);
+      await identity.setUserPin(pool, authOf(request), { ...params, ...body }, factsOf(request));
       return reply.code(204).send();
     },
   );

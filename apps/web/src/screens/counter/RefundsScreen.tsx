@@ -56,7 +56,7 @@ interface Line {
   refundedQty: number;
   refundedAmount: string;
 }
-interface RefundableBill {
+export interface RefundableBill {
   invoice: {
     id: string;
     invoiceNo: string | null;
@@ -73,7 +73,7 @@ interface RefundableBill {
   refundDue: string | null;
   reasons: string[];
 }
-interface FoundBill {
+export interface FoundBill {
   invoiceId: string;
   invoiceNo: string;
   where: string;
@@ -87,7 +87,7 @@ const PROVIDERS: Record<Provider, string> = {
   jazzcash: 'JazzCash',
   easypaisa: 'Easypaisa',
 };
-const methodName = (m: Method, p: Provider | null): string =>
+export const methodName = (m: Method, p: Provider | null): string =>
   m === 'cash' ? 'Cash' : m === 'card_manual' ? 'Card' : p ? PROVIDERS[p] : 'Transfer';
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 const cents = (v: string): number => Math.round(Number(v) * 100);
@@ -630,7 +630,7 @@ function RefundForm({
         />
         <Field
           label={choice === 'Other' ? 'What happened' : 'Details (optional)'}
-          maxLength={200}
+          maxLength={Math.max(20, 198 - choice.length)}
           value={details}
           onChange={(e) => {
             setDetails(e.target.value);
@@ -655,7 +655,7 @@ function RefundForm({
   );
 }
 
-function CorrectionForm({
+export function CorrectionForm({
   invoiceId,
   payment,
   onDone,
@@ -664,7 +664,7 @@ function CorrectionForm({
   invoiceId: string;
   payment: Payment;
   onDone: (message: string) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const writes = useWritesAllowed();
   const choices = (['cash', 'card_manual', 'transfer'] as const).filter(
@@ -775,7 +775,7 @@ function CorrectionForm({
       </div>
       <Field
         label="Reason"
-        maxLength={300}
+        maxLength={200}
         value={reason}
         onChange={(e) => {
           setReason(e.target.value);
@@ -791,9 +791,11 @@ function CorrectionForm({
         <button type="submit" className="btn btn-secondary" disabled={!ready}>
           Correct method
         </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
+        {onCancel ? (
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        ) : null}
       </div>
     </form>
   );

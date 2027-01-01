@@ -4,6 +4,7 @@
  * reprint get a link to the jobs screen to retry or answer "Did it print?".
  */
 import { Link } from 'react-router';
+import { CloseButton, useDismissed } from '../../connection/Dismiss.tsx';
 import { usePrinterStatus } from './printing-api.ts';
 
 export function PrinterBanner({
@@ -16,8 +17,12 @@ export function PrinterBanner({
   canSetUp: boolean;
 }) {
   const status = usePrinterStatus(canSee);
+  const [isDismissed, dismiss] = useDismissed();
   if (!status.data) return null;
-  const troubled = status.data.printers.filter((p) => p.state !== 'ok' || p.uncertain > 0);
+  const keyOf = (p: { id: string; state: string }) => `printer:${p.id}:${p.state}`;
+  const troubled = status.data.printers.filter(
+    (p) => (p.state !== 'ok' || p.uncertain > 0) && !isDismissed(keyOf(p)),
+  );
   return (
     <>
       {troubled.map((p) => (
@@ -45,11 +50,29 @@ export function PrinterBanner({
           ) : (
             'Tell a manager or the cashier.'
           )}
+          <CloseButton
+            onClose={() => {
+              dismiss(
+                keyOf(p),
+                `Printer “${p.name}” ${p.state === 'ok' ? 'may have missed jobs' : 'is not printing'}`,
+                canFix ? '/print-jobs' : null,
+              );
+            }}
+          />
         </div>
       ))}
-      {status.data.kitchenPrinterMissing && canSetUp ? (
+      {status.data.kitchenPrinterMissing && canSetUp && !isDismissed('printer:kitchen-missing') ? (
         <div role="status" className="banner banner-warning">
-          No printer is set for kitchen tickets. <Link to="/settings">Set one up</Link>.
+          No printer is set for kitchen tickets. <Link to="/hardware">Set one up</Link>
+          <CloseButton
+            onClose={() => {
+              dismiss(
+                'printer:kitchen-missing',
+                'No printer is set for kitchen tickets',
+                '/hardware',
+              );
+            }}
+          />
         </div>
       ) : null}
     </>

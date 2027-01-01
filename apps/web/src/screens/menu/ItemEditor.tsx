@@ -41,6 +41,8 @@ export function ItemEditor({
   const writes = useWritesAllowed();
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? initialCategory);
   const [name, setName] = useState(item?.name ?? '');
+  const [code, setCode] = useState(item?.code ?? '');
+  const codeOk = code.trim() === '' || /^[A-Za-z0-9-]{1,12}$/.test(code.trim());
   const [description, setDescription] = useState(item?.description ?? '');
   const [tags, setTags] = useState(item?.dietaryTags.join('\n') ?? '');
   const [allow, setAllow] = useState({
@@ -57,7 +59,10 @@ export function ItemEditor({
   const variantsOk =
     item !== null || variants.every((v) => v.name.trim() && WHOLE_RUPEES.test(v.price));
   const valid =
-    name.trim().length > 0 && (allow.dineIn || allow.takeaway || allow.delivery) && variantsOk;
+    name.trim().length > 0 &&
+    codeOk &&
+    (allow.dineIn || allow.takeaway || allow.delivery) &&
+    variantsOk;
 
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();
@@ -65,6 +70,7 @@ export function ItemEditor({
     const fields = {
       categoryId,
       name: name.trim(),
+      code: code.trim() ? code.trim() : null,
       description: description.trim() ? description.trim() : null,
       dietaryTags: parseTags(tags),
       allowDineIn: allow.dineIn,
@@ -106,6 +112,16 @@ export function ItemEditor({
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
+              }}
+            />
+            <Field
+              label="Code (optional)"
+              hint="Typed at the counter to add the item, e.g. 212"
+              maxLength={12}
+              value={code}
+              error={codeOk ? null : 'Letters, digits and - only'}
+              onChange={(e) => {
+                setCode(e.target.value);
               }}
             />
             <SelectField

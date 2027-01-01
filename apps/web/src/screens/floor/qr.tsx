@@ -38,3 +38,40 @@ export function QrCode({ text, label }: { text: string; label: string }) {
     </svg>
   );
 }
+
+/** A QR card as a PNG file, with the table's name under it: to share or print elsewhere. */
+export async function downloadQrPng(text: string, label: string): Promise<void> {
+  const matrix = qrMatrix(text);
+  const cell = 12;
+  const size = (matrix.length + QUIET_ZONE * 2) * cell;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size + 90;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000';
+  matrix.forEach((row, r) => {
+    row.forEach((dark, c) => {
+      if (dark) ctx.fillRect((c + QUIET_ZONE) * cell, (r + QUIET_ZONE) * cell, cell, cell);
+    });
+  });
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.fillText(label, size / 2, size + 30);
+  ctx.font = '24px system-ui, sans-serif';
+  ctx.fillText('Scan to see the menu and order', size / 2, size + 70);
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, 'image/png');
+  });
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `QR ${label.replace(/[^A-Za-z0-9 -]/g, '')}.png`;
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}

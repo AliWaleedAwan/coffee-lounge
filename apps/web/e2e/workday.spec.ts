@@ -58,7 +58,7 @@ test('a working day: journeys J2–J6, live operations, settings, a long cut', a
   await page.goto(`/sessions/${String(session['id'])}`);
   const j2 = counter(page);
   await j2.click(page.getByRole('tab', { name: 'Courtyard menu' }));
-  await j2.click(page.getByRole('button', { name: /Courtyard cappuccino/ }));
+  await j2.click(page.getByRole('button', { name: /^Courtyard cappuccino/ }));
   await j2.click(page.getByRole('button', { name: 'One more' }));
   await j2.click(page.getByRole('button', { name: /^Add/ }));
   await j2.click(page.getByRole('button', { name: 'Send to kitchen' }));
@@ -103,7 +103,9 @@ test('a working day: journeys J2–J6, live operations, settings, a long cut', a
   await page.getByRole('link', { name: 'Pickup' }).click();
   const cards = page.getByRole('listitem').filter({ hasText: 'Courtyard' });
   const j4 = counter(page);
-  const tickets = await cards.count();
+  // The waiter's round and two guests'.
+  const tickets = 3;
+  await expect(page.getByRole('heading', { name: 'Courtyard', exact: true })).toHaveCount(tickets);
   for (let i = 0; i < tickets; i++) {
     await j4.click(
       cards
@@ -112,7 +114,7 @@ test('a working day: journeys J2–J6, live operations, settings, a long cut', a
         .first(),
     );
     await page.clock.fastForward(6_000);
-    await expect(page.getByText(/^Picked up .* for Courtyard/)).toBeHidden();
+    await expect(page.getByText(/^Picked up \d+ × .* for Courtyard/)).toBeHidden();
   }
   expect(j4.count).toBe(tickets);
   await expect(cards).toHaveCount(0);
@@ -268,7 +270,7 @@ test('AT-15: a dine-in service on the LAN with the internet unplugged', async ({
   const opened = await staffPost(waiter, `/tables/${String(front['id'])}/sessions`, {});
   await waiter.goto(`/sessions/${String(opened['id'])}`);
   await waiter.getByRole('tab', { name: 'Lawn menu' }).click();
-  await waiter.getByRole('button', { name: /Lawn latte/ }).click();
+  await waiter.getByRole('button', { name: /^Lawn latte/ }).click();
   await waiter.getByRole('button', { name: /^Add/ }).click();
   await waiter.getByRole('button', { name: 'Send to kitchen' }).click();
   await expect(waiter.getByText('Accepted so far Rs 700')).toBeVisible();
@@ -281,7 +283,7 @@ test('AT-15: a dine-in service on the LAN with the internet unplugged', async ({
   await guest.getByRole('button', { name: 'View menu' }).click();
   await guest.getByRole('tab', { name: 'Lawn menu' }).click();
   await guest
-    .getByRole('button', { name: /Lawn latte/ })
+    .getByRole('button', { name: /^Lawn latte/ })
     .first()
     .click();
   await guest.getByRole('button', { name: /^Add/ }).click();

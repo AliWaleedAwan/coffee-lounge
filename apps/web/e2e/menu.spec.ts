@@ -4,7 +4,7 @@
  * staff side (tags shown exactly as entered).
  */
 import { expect, test } from '@playwright/test';
-import { expectAccessible, logIn, registerDevice, shop } from './support.ts';
+import { expectAccessible, logIn, openArea, registerDevice, shop } from './support.ts';
 
 const SHOTS = process.env['E2E_SCREENSHOT_DIR'];
 
@@ -16,7 +16,7 @@ test('owner builds the menu, changes a price and schedules a promotion', async (
   await expect(page.getByRole('heading', { name: 'Menu', exact: true })).toBeVisible();
   await expect(page.getByText('The menu is empty.')).toBeVisible();
 
-  await page.getByLabel('Category name').fill('Coffee');
+  await page.getByLabel('New category').fill('Coffee');
   await page.getByRole('button', { name: 'Add category' }).click();
   await expect(page.getByRole('heading', { name: 'Coffee' })).toBeVisible();
 
@@ -95,10 +95,10 @@ test('a cashier marks a size unavailable and back, and cannot edit the menu', as
   const cashier = s.staff.find((u) => u.role === 'cashier');
   await registerDevice(page, s.codes[5] ?? '');
   await logIn(page, cashier?.username ?? '', s.password);
-  await page.getByRole('link', { name: 'Menu & recipes' }).click();
+  await openArea(page, 'Menu & recipes');
   const latte = page.getByRole('row', { name: /Latte/ });
   await expect(latte).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Choices' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add item' })).toHaveCount(0);
 
   await latte.getByRole('button', { name: /Mark unavailable\s*\(Large\)/ }).click();

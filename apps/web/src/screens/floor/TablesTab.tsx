@@ -5,6 +5,7 @@
  */
 import { useState, type SubmitEvent } from 'react';
 import { CheckField, Field, SelectField } from '../../components/Field.tsx';
+import { locationOptions, useLocations } from '../../components/Locations.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import {
   floorMessage,
@@ -13,7 +14,7 @@ import {
   type ManagedTable,
   type PrintedCode,
 } from './floor-api.ts';
-import { QrCode } from './qr.tsx';
+import { downloadQrPng, QrCode } from './qr.tsx';
 
 const AVAILABILITY = [
   { value: 'active', label: 'Active' },
@@ -51,6 +52,7 @@ export function TablesTab() {
             <tr>
               <th scope="col">Code</th>
               <th scope="col">Name</th>
+              <th scope="col">Location</th>
               <th scope="col">Seats</th>
               <th scope="col">Status</th>
               <th scope="col">QR card printed</th>
@@ -66,8 +68,28 @@ export function TablesTab() {
           </tbody>
         </table>
       ) : null}
+      <p className="muted">
+        Scanning a table’s QR code uses its location by itself. Add or rename locations under
+        Settings, Tables.
+      </p>
       <NewTable />
       {items.length > 0 ? <PrintCodes tables={items} onMade={setSheet} /> : null}
+      {tables.data?.selfOrderUrl ? (
+        <section className="card stack" aria-labelledby="self-order">
+          <h2 id="self-order">Self-order screen</h2>
+          <p>
+            On a tablet or PC on the shop’s Wi-Fi, open this address in its browser and leave it
+            open:
+          </p>
+          <p>
+            <strong className="self-order-address">{tables.data.selfOrderUrl}</strong>
+          </p>
+          <p>
+            Anyone can order there without a login: they choose where they sit and the items, and
+            both slips print.
+          </p>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -75,10 +97,32 @@ export function TablesTab() {
 function TableRow({ table }: { table: ManagedTable }) {
   const writes = useWritesAllowed();
   const write = useFloorWrite();
+  const locations = useLocations();
   return (
     <tr>
       <td>{table.code}</td>
       <td>{table.name}</td>
+      <td>
+        <SelectField
+          label={`Location of ${table.name}`}
+          value={table.area ?? ''}
+          options={[
+            { value: '', label: 'None' },
+            ...[...new Set([...(table.area ? [table.area] : []), ...locations])].map((l) => ({
+              value: l,
+              label: l,
+            })),
+          ]}
+          disabled={!writes || write.isPending}
+          onChange={(area) => {
+            write.mutate({
+              path: `/tables/${table.id}`,
+              method: 'PATCH',
+              body: { expectedVersion: table.version, area: area || null },
+            });
+          }}
+        />
+      </td>
       <td>{table.seats ?? '—'}</td>
       <td>
         <SelectField
@@ -131,6 +175,8 @@ function NewTable() {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [seats, setSeats] = useState('');
+  const [area, setArea] = useState('');
+  const locations = useLocations();
   const write = useFloorWrite(() => {
     setCode('');
     setName('');
@@ -143,7 +189,12 @@ function NewTable() {
     if (!valid || !writes || write.isPending) return;
     write.mutate({
       path: '/tables',
-      body: { code: code.trim(), name: name.trim(), ...(seats ? { seats: Number(seats) } : {}) },
+      body: {
+        code: code.trim(),
+        name: name.trim(),
+        ...(area ? { area } : {}),
+        ...(seats ? { seats: Number(seats) } : {}),
+      },
     });
   };
   return (
@@ -168,6 +219,12 @@ function NewTable() {
           onChange={(e) => {
             setName(e.target.value);
           }}
+        />
+        <SelectField
+          label="Location"
+          value={area}
+          options={locationOptions(locations, null, 'None')}
+          onChange={setArea}
         />
         <Field
           label="Seats (optional)"
@@ -308,6 +365,17 @@ export function QrSheet({
         >
           Print
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={baseUrl === null}
+          title="In the print window, choose Save as PDF as the printer"
+          onClick={() => {
+            window.print();
+          }}
+        >
+          Save as PDF
+        </button>
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Done
         </button>
@@ -319,7 +387,9 @@ export function QrSheet({
         </div>
       ) : (
         <p className="muted no-print">
-          Guests reach {baseUrl}. Print now: these codes are not shown again.
+          Guests reach {baseUrl}. Print now, save as PDF, or download each card as an image to
+          share: these codes are not shown again. Lost a card? Make codes for that table again; the
+          old card stops working.
         </p>
       )}
       <div className="qr-sheet">
@@ -331,6 +401,15 @@ export function QrSheet({
                 <strong>{c.label}</strong>
                 <span>Scan to see the menu and order</span>
               </figcaption>
+              <button
+                type="button"
+                className="btn btn-ghost no-print"
+                onClick={() => {
+                  void downloadQrPng(c.url ?? '', c.label);
+                }}
+              >
+                Download image
+              </button>
             </figure>
           ) : null,
         )}

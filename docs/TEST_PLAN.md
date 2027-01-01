@@ -1,6 +1,6 @@
 # Coffee Lounge — Test Plan & Traceability (Phase 1, package 1F)
 
-> Design specification for review R6 → Gate G1. Consolidates `docs/phase-0/08-quality-testing.md` and adds tests for everything designed in packages 1A–1E. Requirement → test mapping: [traceability.csv](traceability.csv) (checked automatically, §11). No feature or hardware integration is called "production-ready" until its tests pass **on the target counter iMac and real devices**.
+> Design specification for review R6 → Gate G1. Tests for everything designed in packages 1A–1E. Requirement → test mapping: [traceability.csv](traceability.csv) (checked automatically, §11). No feature or hardware integration is called "production-ready" until its tests pass **on the target counter iMac and real devices**.
 
 ## 1. Principles
 
@@ -212,7 +212,7 @@ Level codes from §2; phase = first build phase that must pass it.
 | AT-57 | Single printer out of paper with a ticket and a receipt queued → both held, then printed in order, once | HW | 3 |
 | AT-58 | ISP router rebooted → server keeps 192.168.100.250; QR still works | S | 7 |
 | AT-79 | System clock earlier than the latest stored timestamp at startup → API stays "starting"; clock alert | I, F | 2 |
-| AT-80 | Backup drive removed → archive-failure banner within 15 min; WAL catches up when reinserted | D | 7 |
+| AT-80 | Backup drive removed → archive failure on System health within 15 min (no banner since Jan 2027); WAL catches up when reinserted | D | 7 |
 | AT-81 | Weekly automated test restore runs integrity checks; a failure alerts the owner | I, D | 7 |
 | AT-83 | Kitchen ticket golden output: no "Rs" or decimal amounts; correction, void and reprint banners present | G | 3 |
 | AT-84 | Receipt golden output: every line ≤ 48 characters; totals aligned; reprint label | G | 3 |

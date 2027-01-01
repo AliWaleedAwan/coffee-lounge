@@ -1,12 +1,21 @@
 /**
- * Printed documents (PRINTING_HARDWARE.md §4): the kitchen ticket, the customer receipt,
+ * Printed documents (PRINTING_HARDWARE.md §4): the customer receipt,
  * the cash shift report, the day-end summary and a test page, each rendered to ESC/POS for a given line width (48 on 80 mm paper).
+ * The slips of an order, for the kitchen and for the customer, are in `slips.ts`.
  *
- * The kitchen ticket is rendered from `KitchenTicketData`, which has no field for a
- * price, a payment or a guest's details: such things cannot reach the kitchen (AT-99,
- * AT-83). Golden files in test/printing/golden pin every layout (AT-83, AT-84).
+ * Golden files in test/printing/golden pin every layout (AT-83, AT-84).
  */
-import { amount, columns, EscPos, rule, toPrintable, twoCols, wrap, type Align } from './escpos.ts';
+import {
+  amount,
+  columns,
+  EscPos,
+  rule,
+  toPrintable,
+  twoCols,
+  wrap,
+  type Align,
+  trimRows,
+} from './escpos.ts';
 
 export interface PrintOptions {
   width: number;
@@ -43,86 +52,6 @@ function reprintBanner(doc: EscPos, copyNo: number): void {
     .align('left');
 }
 
-// ---------------------------------------------------------------- kitchen ticket
-
-export interface KitchenTicketData {
-  ticketNo: string;
-  kind: 'new' | 'supplement' | 'correction' | 'void';
-  /** The ticket a correction or void replaces. */
-  supersedes: string | null;
-  /** The table ("Patio"), or the visit number for takeaway and delivery: never a guest's name. */
-  where: string;
-  orderType: 'dine_in' | 'takeaway' | 'delivery';
-  roundNo: number;
-  at: Date;
-  acceptedBy: string | null;
-  lines: {
-    qty: number;
-    item: string;
-    variant: string;
-    modifiers: string[];
-    notes: string | null;
-  }[];
-}
-
-const ORDER_TYPE: Record<KitchenTicketData['orderType'], string> = {
-  dine_in: 'DINE-IN',
-  takeaway: 'TAKEAWAY',
-  delivery: 'DELIVERY',
-};
-
-export function renderKitchenTicket(t: KitchenTicketData, o: PrintOptions): Buffer {
-  const w = o.width;
-  const doc = new EscPos();
-  reprintBanner(doc, o.copyNo);
-  const changes = t.kind === 'correction' || t.kind === 'void';
-  if (changes) {
-    doc
-      .align('center')
-      .bold(true)
-      .size({ width: true, height: true })
-      .line(t.kind === 'void' ? 'VOID' : 'CORRECTION');
-    doc.size({}).bold(false).align('left');
-  }
-  doc.line(rule(w, '='));
-  doc
-    .bold(true)
-    .line(twoCols('KITCHEN', t.ticketNo, w))
-    .bold(false);
-  const place =
-    t.orderType === 'dine_in'
-      ? `${t.where.toUpperCase()} · DINE-IN`
-      : `${ORDER_TYPE[t.orderType]} · ${t.where}`;
-  const round = `ROUND ${String(t.roundNo)}${t.kind === 'supplement' ? ' · ADD-ON' : ''}`;
-  for (const text of columns(place, round, w)) doc.line(text);
-  for (const text of columns(
-    shopTime(t.at, o.timeZone),
-    t.acceptedBy ? `Accepted: ${t.acceptedBy}` : '',
-    w,
-  ))
-    doc.line(text);
-  if (changes && t.supersedes) doc.line(`Replaces ${t.supersedes}`);
-  doc.line(rule(w));
-  for (const l of t.lines) {
-    doc.bold(true);
-    for (const text of wrap(
-      `${changes ? 'CANCEL ' : ''}${String(l.qty)} x ${l.item} (${l.variant})`,
-      w,
-      '    ',
-    ))
-      doc.line(text);
-    doc.bold(false);
-    for (const m of l.modifiers)
-      for (const text of wrap(`+ ${m}`, w - 4, '  ')) doc.line(`    ${text}`);
-    if (l.notes)
-      for (const text of wrap(`** NOTE: ${l.notes} **`, w - 4, '   ')) doc.line(`    ${text}`);
-  }
-  doc.line(rule(w));
-  if (!changes) doc.line('Collect & tap "Picked up"');
-  doc.line(rule(w, '='));
-  return doc.cut(o.canCut).bytes();
-}
-
 // ---------------------------------------------------------------- receipt (printed from step 3.7)
 
 export interface ReceiptData {
@@ -142,6 +71,8 @@ export interface ReceiptData {
   discounts: { label: string; amount: string }[];
   rounding: string;
   total: string;
+  /** What the customer gave for the staff, on top of the total. */
+  tip?: string | null | undefined;
   payments: { label: string; amount: string }[];
   change: string | null;
   /** The rider's copy (ORDER_STATE_MACHINE.md D1): who takes it where, and what to collect. */
@@ -151,16 +82,23 @@ export interface ReceiptData {
     collect: { amount: string; by: 'cash' | 'card' } | null;
   } | null;
   footer: string;
+  /** The guest's name, phone and where they sat, when known (not on a rider's slip). */
+  customer?: string[] | undefined;
   /** The owner's receipt design (Settings → Receipt design); without one, the standard layout. */
   layout?: ReceiptLayout | undefined;
 }
 
 /** A block of the owner's own text: each line of `text` is printed, wrapped to the paper. */
+export type ReceiptSize = 'normal' | 'wide' | 'big' | 'x3' | 'x4';
+
+/** Printed on every receipt under the owner's own text. Not part of any design: nobody edits it. */
+export const POWERED_BY = 'Powered by Eerel. www.eerel.com 03284147552';
+
 export interface ReceiptBlock {
   text: string;
   align: Align;
   bold: boolean;
-  size: 'normal' | 'wide' | 'big';
+  size: ReceiptSize;
 }
 
 export interface ReceiptLayout {
@@ -168,7 +106,9 @@ export interface ReceiptLayout {
   header: ReceiptBlock[];
   /** Printed after the totals, in place of the one-line footer. */
   footer: ReceiptBlock[];
-  shopNameSize: 'normal' | 'wide' | 'big';
+  shopNameSize: ReceiptSize;
+  /** The shop's logo, above its name: base64 of 1-bit rows (the screen prepares it). */
+  logo?: { width: number; height: number; data: string } | undefined;
   showContact: boolean;
   showCashier: boolean;
 }
@@ -177,11 +117,14 @@ const SIZE = {
   normal: {},
   wide: { width: true },
   big: { width: true, height: true },
+  x3: { width: 3, height: 3 },
+  x4: { width: 4, height: 4 },
 } as const;
+const ACROSS: Record<ReceiptSize, number> = { normal: 1, wide: 2, big: 2, x3: 3, x4: 4 };
 
 function block(doc: EscPos, b: ReceiptBlock, w: number): void {
   // Double width halves the characters a line holds.
-  const width = b.size === 'normal' ? w : Math.floor(w / 2);
+  const width = Math.floor(w / ACROSS[b.size]);
   doc.align(b.align).bold(b.bold).size(SIZE[b.size]);
   for (const part of b.text.split('\n')) {
     const lines = part.trim() ? wrap(part.trim(), width) : [''];
@@ -200,13 +143,20 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
   const doc = new EscPos();
   const layout = r.layout;
   reprintBanner(doc, o.copyNo);
-  doc
-    .align('center')
-    .bold(true)
-    .size(SIZE[layout?.shopNameSize ?? 'wide'])
-    .line(r.shop.name.toUpperCase())
-    .size({})
-    .bold(false);
+  if (layout?.logo) {
+    doc.align('center').raster(
+      trimRows({
+        width: layout.logo.width,
+        height: layout.logo.height,
+        data: Buffer.from(layout.logo.data, 'base64'),
+      }),
+    );
+  }
+  const nameSize = layout?.shopNameSize ?? 'wide';
+  doc.align('center').bold(true).size(SIZE[nameSize]);
+  for (const text of wrap(r.shop.name.toUpperCase(), Math.floor(w / ACROSS[nameSize])))
+    doc.line(text);
+  doc.size({}).bold(false);
   const contact = [r.shop.addressLine, r.shop.phone]
     .filter((x): x is string => Boolean(x))
     .join('  ·  ');
@@ -233,22 +183,29 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
       .bold(false);
     for (const part of r.delivery.deliverTo) for (const text of wrap(part, w)) doc.line(text);
   }
+  if (r.customer && r.customer.length > 0 && !r.delivery) {
+    doc.line(rule(w));
+    doc.bold(true).line('Customer').bold(false);
+    for (const part of r.customer) for (const text of wrap(part, w)) doc.line(text);
+  }
   doc.line(rule(w));
   for (const l of r.lines) {
     const price = amount(l.amount);
     const names = wrap(l.name, w - price.length - 4);
-    doc.line(twoCols(`${String(l.qty).padEnd(3)}${names[0] ?? ''}`, price, w));
+    doc.line(twoCols(`${String(l.qty).padEnd(2)} ${names[0] ?? ''}`, price, w));
     for (const more of names.slice(1)) doc.line(`   ${more}`);
     for (const mod of l.modifiers) doc.line(twoCols(`     ${mod.name}`, amount(mod.amount), w));
   }
   doc.line(rule(w));
-  doc.line(twoCols('Subtotal', amount(r.subtotal), w));
+  // No discount, no rounding: just the total, with no empty discount lines.
+  if (r.discounts.length > 0) doc.line(twoCols('Subtotal', amount(r.subtotal), w));
   for (const d of r.discounts) doc.line(twoCols(d.label, amount(`-${d.amount}`), w));
-  doc.line(twoCols('Rounding', amount(r.rounding), w));
+  if (Number(r.rounding) !== 0) doc.line(twoCols('Rounding', amount(r.rounding), w));
   doc
     .bold(true)
     .line(twoCols('TOTAL', `Rs ${amount(r.total)}`, w))
     .bold(false);
+  if (r.tip) doc.line(twoCols('Tip', amount(r.tip), w));
   for (const p of r.payments) doc.line(twoCols(p.label, amount(p.amount), w));
   if (r.change !== null) doc.line(twoCols('Change', amount(r.change), w));
   if (r.delivery?.collect)
@@ -269,6 +226,9 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
     for (const text of wrap(r.footer, w)) doc.line(text);
     doc.align('left');
   }
+  doc.align('center');
+  for (const text of wrap(POWERED_BY, w)) doc.line(text);
+  doc.align('left');
   return doc.cut(o.canCut);
 }
 
@@ -323,7 +283,7 @@ export function renderRefundSlip(r: RefundSlipData, o: PrintOptions): Buffer {
     for (const l of r.lines) {
       const price = amount(l.amount);
       const names = wrap(l.name, w - price.length - 4);
-      doc.line(twoCols(`${String(l.qty).padEnd(3)}${names[0] ?? ''}`, price, w));
+      doc.line(twoCols(`${String(l.qty).padEnd(2)} ${names[0] ?? ''}`, price, w));
       for (const more of names.slice(1)) doc.line(`   ${more}`);
     }
     if (r.lines.length > 0) doc.line(rule(w));
@@ -375,6 +335,8 @@ export interface ShiftReportData {
   status: 'closed' | 'approved';
   card: string;
   transfers: { label: string; amount: string }[];
+  /** The staff's money, apart from sales; printed when there is any. */
+  tips: { cash: string; other: string };
   movements: { kind: 'paid_in' | 'paid_out'; amount: string; reason: string }[];
 }
 
@@ -396,6 +358,7 @@ export function renderShiftReport(r: ShiftReportData, o: PrintOptions): Buffer {
   doc.line(rule(w));
   doc.line(twoCols('Opening float', amount(r.openingFloat), w));
   doc.line(twoCols('Cash sales', amount(r.cashSales), w));
+  if (Number(r.tips.cash) !== 0) doc.line(twoCols('Cash tips (staff)', amount(r.tips.cash), w));
   doc.line(twoCols('Cash refunds', minus(r.cashRefunds), w));
   doc.line(twoCols('Paid in', amount(r.paidIn), w));
   doc.line(twoCols('Paid out', minus(r.paidOut), w));
@@ -420,6 +383,8 @@ export function renderShiftReport(r: ShiftReportData, o: PrintOptions): Buffer {
   doc.line('Not in the till (check against the slips):');
   doc.line(twoCols('Card', amount(r.card), w));
   for (const t of r.transfers) doc.line(twoCols(t.label, amount(t.amount), w));
+  if (Number(r.tips.other) !== 0)
+    doc.line(twoCols('Tips by card or transfer', amount(r.tips.other), w));
   if (r.movements.length > 0) {
     doc.line(rule(w));
     for (const m of r.movements) {
@@ -453,6 +418,8 @@ export interface DayEndPrintData {
   };
   byOrderType: { label: string; orders: number; net_sales: string }[];
   payments: { method: string; collected: string }[];
+  /** The staff's money, apart from sales (absent in day-ends made before tips). */
+  tips?: string | undefined;
   openBills: { count: number; value: string };
   cod: { rider: string; amount: string }[];
   shifts: { till: string; cashier: string; status: string; variance: string | null }[];
@@ -484,6 +451,8 @@ export function renderDayEnd(r: DayEndPrintData, o: PrintOptions): Buffer {
   doc.line(rule(w));
   doc.line('Collected by method:');
   for (const p of r.payments) doc.line(twoCols(`  ${p.method}`, amount(p.collected), w));
+  if (r.tips && Number(r.tips) !== 0)
+    doc.line(twoCols('Tips for the staff (not sales)', amount(r.tips), w));
   doc.line(rule(w));
   doc.line(twoCols(`Open bills (${String(r.openBills.count)})`, amount(r.openBills.value), w));
   for (const c of r.cod) doc.line(twoCols(`  COD with ${c.rider}`, amount(c.amount), w));

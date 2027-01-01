@@ -103,11 +103,40 @@ describe('access seed matches docs/RBAC.md', () => {
   });
 });
 
+describe('0044 offers the shop’s locations everywhere', () => {
+  it('adds the missing ones to a list the owner changed, and keeps theirs first', async () => {
+    const sql = readFileSync(
+      new URL('../../migrations/0044_shop_locations_for_everyone.sql', import.meta.url),
+      'utf8',
+    );
+    await db.client.query('BEGIN');
+    try {
+      await db.client.query(
+        `UPDATE cl.system_settings SET value = '["Roof", "gazebo one"]' WHERE key = 'floor.locations'`,
+      );
+      const list = async () =>
+        (
+          await db.client.query<{ value: string[] }>(
+            `SELECT value FROM cl.system_settings WHERE key = 'floor.locations'`,
+          )
+        ).rows[0]?.value;
+      await db.client.query(sql);
+      const after = await list();
+      expect(after?.slice(0, 4)).toEqual(['Roof', 'gazebo one', 'Family Hall', 'Bachelor Room']);
+      expect(after).toHaveLength(11);
+      await db.client.query(sql);
+      expect(await list()).toEqual(after);
+    } finally {
+      await db.client.query('ROLLBACK');
+    }
+  });
+});
+
 describe('settings seed matches docs/DECISIONS.md §4', () => {
   it('has every documented setting with its initial value', async () => {
     const section = docs('DECISIONS.md').split('## 4. Operational parameters')[1] ?? '';
     const documented = new Set<string>();
-    for (const m of section.matchAll(/^\| `([a-z_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
+    for (const m of section.matchAll(/^\| `([a-z0-9_.]+)`(?: \/ `(_[a-z_]+)`)? \|/gm)) {
       const key = m[1] ?? '';
       documented.add(key);
       if (m[2]) documented.add(key.replace(/_[a-z]+$/, '') + m[2]);
@@ -119,24 +148,96 @@ describe('settings seed matches docs/DECISIONS.md §4', () => {
     expect(new Set(rows.map((r) => r.key))).toEqual(documented);
     expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toEqual({
       'assets.categories': [
+        'Furniture',
+        'Cutlery & crockery',
+        'Kitchen equipment',
         'Coffee equipment',
         'Refrigeration',
-        'Kitchen equipment',
-        'Furniture',
+        'Devices & electronics',
         'POS hardware',
+        'Decoration',
+        'Cleaning',
         'Other',
       ],
       'assets.locations': ['Bar', 'Kitchen', 'Dining area', 'Store room', 'Office'],
       'billing.cash_rounding_unit': '1.00',
       'brand.primary': '#6B4435',
+      'display.clock_24h': false,
+      // The owner's own list, in their order.
+      'delivery.locations': [
+        'New Chirat Line',
+        'Old Chirat Line',
+        'Khatak Shop',
+        'Gate No. 7',
+        'JLTS Living',
+        'Munir Line',
+        'S&EOD Road',
+        'RW',
+        'JCO Colony Near Masjid',
+        'JCO Colony CBR Road',
+        'North Colony',
+        'North Colony MOQ',
+        'Munir Road New MOQ',
+        'Munir Road',
+        'Mehmood Road',
+        'M. Hussain Road',
+        'Shami Street',
+        'Iqbal Road',
+        'Sir Syed Road',
+        'Sultan Colony',
+        'Col Sher Khan Block',
+        'Faculty Block',
+        'Iqbal Block',
+        'MCE Mess',
+        'PAF Gate',
+        'Qasim Line',
+        'NUST Host',
+        'Jinnah Host',
+        'Sir Syed Host',
+        'Gate No. 9',
+        'Hilal Line',
+        'BTB2',
+        'BTB1',
+        'Gate No. 3',
+        'Mushtaq Street',
+        'South Colony Near Masjid',
+        'Liaqat Road',
+        'Adnan Shaheed Apartment',
+        'Saddat Block',
+        'Khyber Hut',
+        'Farhad Guest Room',
+        'Nawazish Road',
+        'Gate No. 4',
+      ],
+      'floor.locations': [
+        'Family Hall',
+        'Bachelor Room',
+        'Gazebo One',
+        'Gazebo Two',
+        'Gazebo Three',
+        'Gazebo Four',
+        'Front Lawn',
+        'Side Lawn',
+        'Veranda Left Side',
+        'Veranda Right Side',
+      ],
       'inventory.count_variance_amount': '1000.00',
       'inventory.count_variance_pct': 2,
+      'menu.show_photos': true,
       'orders.escalation_minutes': 3,
+      'orders.guest_approval': false,
+      'orders.next_number': 8060001,
       'orders.pickup_marks_served_dine_in': true,
       'orders.price_lock_minutes': 30,
       'orders.takeaway_unpaid_expiry_minutes': 30,
       'orders.uncollected_alert_minutes': 30,
+      'printing.slip_style': 'picture',
       'privacy.delivery_pii_retention_months': 12,
+      'security.logout_counter_minutes': 10,
+      'security.logout_manager_minutes': 5,
+      'security.logout_waiter_minutes': 5,
+      'reports.purchase_folder': '',
+      'reports.sale_folder': '',
       'refunds.reasons': [
         'Wrong order',
         'Quality',

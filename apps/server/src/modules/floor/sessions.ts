@@ -38,7 +38,7 @@ export interface SessionRow {
   opened_at: Date;
 }
 
-async function sessionChanged(
+export async function sessionChanged(
   tx: Tx,
   s: { id: string; table_id: string | null },
   extraTables: string[] = [],
@@ -52,9 +52,14 @@ async function sessionChanged(
   });
 }
 
-async function nextSessionNo(tx: Tx, businessDate: string): Promise<string> {
-  const n = await tx.nextNumber('session', businessDate);
-  return `S-${businessDate.replaceAll('-', '')}-${n.padStart(4, '0')}`;
+/** One running count for ever, without a date (owner's request, Jan 2027; 0046). */
+async function nextSessionNo(tx: Tx): Promise<string> {
+  // Orders do not wait for each other, only for the owner changing the count (settings).
+  await tx.query(`SELECT pg_advisory_xact_lock_shared(hashtext('order_numbers'))`);
+  const { rows } = await tx.query<{ n: string }>(`SELECT nextval('cl.order_numbers')::text AS n`);
+  const n = rows[0]?.n;
+  if (n === undefined) throw new Error('no order number');
+  return n;
 }
 
 /** The table, locked; refuses archived tables and, for QR guests, unavailable ones. */
@@ -91,9 +96,9 @@ async function activeSessionAt(tx: Tx, tableId: string): Promise<SessionRow | un
 async function insertSession(
   tx: Tx,
   input: {
-    /** null: a takeaway (or, with `orderType`, a delivery). */
+    /** null: a takeaway (or, with `orderType`, a delivery or a service at no table). */
     tableId: string | null;
-    orderType?: 'takeaway' | 'delivery';
+    orderType?: SessionRow['order_type'];
     via: 'qr' | 'staff';
     userId?: string;
     entryPointId?: string;
@@ -111,7 +116,7 @@ async function insertSession(
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id::text, session_no, order_type, table_id::text, status, guest_count, opened_at`,
     [
-      await nextSessionNo(tx, businessDate),
+      await nextSessionNo(tx),
       input.tableId === null ? (input.orderType ?? 'takeaway') : 'dine_in',
       input.tableId,
       input.entryPointId ?? null,
@@ -164,13 +169,14 @@ export async function openTableSession(
 
 /**
  * S2 / S3 by staff: a takeaway for a guest at the counter, or a delivery taken by phone,
- * WhatsApp or in person. Every customer detail is optional (D-05).
+ * WhatsApp or in person. Every customer detail is optional (D-05). A `dine_in` here is the
+ * till's Service (owner, Jan 2027): served at a location, without a table.
  */
 export async function openStaffSession(
   tx: Tx,
   who: Who,
   input: {
-    orderType: 'takeaway' | 'delivery';
+    orderType: SessionRow['order_type'];
     customerName?: string | undefined;
     customerPhone?: string | undefined;
     customerEmail?: string | undefined;
@@ -246,7 +252,7 @@ export async function transferSession(
     });
   }
   const { rows } = await tx.query<SessionRow>(
-    `UPDATE cl.dining_sessions SET table_id = $2 WHERE id = $1
+    `UPDATE cl.dining_sessions SET table_id = $2, location = NULL WHERE id = $1
      RETURNING id::text, session_no, order_type, table_id::text, status, guest_count, opened_at`,
     [sessionId, input.toTableId],
   );
@@ -381,6 +387,28 @@ export async function cancelSession(
   await sessionChanged(tx, session);
 }
 
+/** How many guests sit at the table, corrected after it was opened. The caller holds the lock. */
+export async function setGuestCount(
+  tx: Tx,
+  who: Who,
+  session: SessionRow,
+  guestCount: number,
+): Promise<void> {
+  if (session.guest_count === guestCount) return;
+  await tx.query('UPDATE cl.dining_sessions SET guest_count = $2 WHERE id = $1', [
+    session.id,
+    guestCount,
+  ]);
+  await writeAudit(tx, who, {
+    action: 'session.guests',
+    entityType: 'dining_session',
+    entityId: session.id,
+    before: { guestCount: session.guest_count },
+    after: { guestCount },
+  });
+  await sessionChanged(tx, session);
+}
+
 // ---------------------------------------------------------------- checkout (step 3.7)
 
 /** S5 / S6: the bill was prepared (locked) or reopened. The caller holds the session lock. */
@@ -464,6 +492,18 @@ export async function requestBill(
       { action: 'session.bill_request', entityType: 'dining_session', entityId: session.id },
     );
     await sessionChanged(tx, session);
+    // The bell on staff devices (owner's request, Dec 2026).
+    await publish(tx, {
+      type: 'session.bill_requested',
+      entityType: 'dining_session',
+      entityId: session.id,
+      topics: [
+        'floor',
+        'cashier',
+        `session:${session.id}`,
+        ...(session.table_id ? [`table:${session.table_id}`] : []),
+      ],
+    });
   }
   return { status: 'checkout_requested', requestedAt: rows[0]?.at.toISOString() ?? '' };
 }
@@ -497,7 +537,7 @@ export function sessionView(r: SessionRow & { table_code?: string | null; guests
 
 export interface EntryPoint {
   id: string;
-  kind: 'table' | 'counter_takeaway';
+  kind: 'table' | 'counter_takeaway' | 'self_order';
   tableId: string | null;
 }
 
@@ -542,14 +582,15 @@ export async function joinIfActive(
 export async function openOrJoinFromQr(
   tx: Tx,
   entry: EntryPoint,
-  options: { customerName?: string | undefined } = {},
+  options: { customerName?: string | undefined; customerPhone?: string | undefined } = {},
 ): Promise<{ session: SessionRow; token: string; tokenId: string; opened: boolean }> {
-  if (entry.kind === 'counter_takeaway' || entry.tableId === null) {
+  if (entry.tableId === null) {
     const session = await insertSession(tx, {
       tableId: null,
       via: 'qr',
       entryPointId: entry.id,
       customerName: options.customerName,
+      customerPhone: options.customerPhone,
     });
     const { token, tokenId } = await issueGuestToken(tx, session.id, entry.id);
     await sessionChanged(tx, session);
@@ -563,6 +604,25 @@ export async function openOrJoinFromQr(
   const { token, tokenId } = await issueGuestToken(tx, session.id, entry.id);
   await sessionChanged(tx, session);
   return { session, token, tokenId, opened: !existing };
+}
+
+/**
+ * Where the orders of the shop's own order screen come in. Made on its first order; nobody can
+ * scan it: its token is thrown away.
+ */
+export async function selfOrderEntry(tx: Tx): Promise<EntryPoint> {
+  const { rows } = await tx.query<{ id: string }>(
+    `SELECT id::text FROM cl.qr_entry_points WHERE kind = 'self_order' AND is_active ORDER BY qr_entry_points.id LIMIT 1`,
+  );
+  let id = rows[0]?.id;
+  if (id === undefined) {
+    const { rows: made } = await tx.query<{ id: string }>(
+      `INSERT INTO cl.qr_entry_points (kind, label, token_hash) VALUES ('self_order', 'Self order', $1) RETURNING id::text`,
+      [newToken().hash],
+    );
+    id = made[0]?.id ?? '';
+  }
+  return { id, kind: 'self_order', tableId: null };
 }
 
 export interface GuestContext {
