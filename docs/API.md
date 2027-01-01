@@ -67,13 +67,15 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Purpose | SM | Notes |
 |---|---|---|---|
-| `GET /entry/{qrToken}` | Resolve QR, set entry cookie (+ guest token if joining) | — | Returns entry kind, table label, `branding` (shop name, brand colour), `hours` (guests order by QR within `shop.business_hours`; `orderingOpen` false outside them), joined session summary. Outside the hours `POST /rounds` answers `400` with when ordering opens |
+| `GET /entry/{qrToken}` | Resolve QR, set entry cookie (+ guest token if joining) | — | Returns entry kind, table label, `branding` (shop name, brand colour), `hours` (guests order by QR within `shop.business_hours`; `orderingOpen` false outside them), joined session summary, `staffApprove` (whether staff accept the order first). Outside the hours `POST /rounds` answers `400` with when ordering opens |
 | `GET /menu` | Menu for this entry's order type with live availability | — | Unavailable items included with `available: false` and reason |
-| `POST /rounds` **[I]** | Submit a round (pending approval) | S1/S2 + R1 | Optional `customerName` (counter QR: kept when the order opens the phone's takeaway session). Each phone's first order from the counter QR opens a session of its own (AT-75). A phone holding a token for another visit drops it when it scans a different code |
+| `POST /rounds` **[I]** | Submit a round: accepted at once, or pending approval while `orders.guest_approval` is on. Too little stock: `422 INSUFFICIENT_STOCK` with `lineNos` (counted from 1), never the ingredient | S1/S2 + R1/R2 | Optional `customerName` (counter QR: kept when the order opens the phone's takeaway session). Each phone's first order from the counter QR opens a session of its own (AT-75). A phone holding a token for another visit drops it when it scans a different code |
 | `POST /rounds/{roundId}/withdraw` **[I]** | Withdraw own pending round | R5 | Only the submitting guest |
 | `GET /session` | Rounds, line statuses, total for this session | — | Table QR: all rounds of the table (PROVISIONAL D-09). Counter QR: own order. `session` also gives `billRequested`, `payBy` (counter QR: pay before this or the order cancels, D-40), `invoiceNo` once paid and `readOnly` |
 | `POST /session/bill-request` **[I]** | Ask for the bill | S4 | Table QR only (counter QR: `400`, paid at the counter); asking again is harmless; a prepared bill: `409 STALE_STATE` |
 | `GET /events` | SSE stream for this session | — | §7: `session:<own>` and `menu` only; a phone that has only scanned hears `menu`. Ends with `visit_ended` when the visit closes or staff reset the phones |
+| `GET /self-order` | The shop's own order screen: `branding`, `hours`, `locations` and the takeaway menu | — | Public: no code, cookie or login |
+| `POST /self-order/rounds` **[I]** | Place an order there | S2 + R1/R2 | `{customerName, customerPhone, lines, location}`: both details are needed, the phone as 11 digits starting with 03; `location` one of the shop's, or null to take away. Opens a takeaway session of its own and answers `{orderNo, total, waiting}`. Sets no cookie, so nothing is left for the next person. Limited per address like `POST /rounds` |
 
 **Guest rounds (step 3.4):** `POST /rounds` uses the phone's guest token, or for its first order the entry cookie, whose table session it opens or joins (S1, CT-03); the guest token cookie is set only when the order is saved. `GET /session` returns the session with every round of the table (`mine` marks this phone's, D-09) and the accepted total. Limits: 60 requests a minute and 10 submissions a minute per phone address (each phone has its own address on the shop Wi-Fi), and at most 3 rounds waiting per session (`429 RATE_LIMITED`, AT-125). The customer listener also serves the guest app (`guest.html`) at `/t/<token>` and `/order`.
 
@@ -119,7 +121,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /sessions/{sessionId}/reset-guests` | `sessions.reset_guests` | — | Revoke guest phones |
 | `POST /sessions/{sessionId}/bill-request` **[I]** | `invoices.read` | S4 | Waiter records that the table asked for the bill |
 | `POST /sessions/{sessionId}/cancel` **[I]** | `orders.void` | S8 | Close a session with nothing billable |
-| `GET /tables` | `tables.manage` | — | Tables for management (version, availability, when the QR card was printed) and the active entry points. Never returns QR tokens |
+| `GET /tables` | `tables.manage` | — | Tables for management (version, availability, when the QR card was printed) and the active entry points; `selfOrderUrl` is the address of the order screen. Never returns QR tokens |
 | `POST /tables`, `PATCH /tables/{tableId}`, `POST /tables/{tableId}/archive` | `tables.manage` | — | Standard pattern (`expectedVersion`). Blocking, maintenance or archiving a table with an active session → `409 TABLE_OCCUPIED` |
 | `POST /qr-entry-points/generate` | `tables.manage` | — | `{tableIds, counter}` → new codes with their link `http://<shop address>:8080/t/<token>` for the print sheet. Shown **once**: only the hash is stored, and each new code retires the one printed before. The address comes from `GUEST_BASE_URL`, else this PC's LAN address |
 | `GET /assignable-staff` | `tables.assign` | — | Active waiters, for the assignment picker |
@@ -222,7 +224,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /print-jobs/{jobId}/resolve-uncertain` | `kitchen.reprint` | `printed` (mark sent) or `reprint` (new labelled copy) |
 | `POST /tickets/{ticketId}/reprint` | `kitchen.reprint` | K5: a new copy labelled `REPRINT #n` |
 | `GET /system/health` | `system.health` | Services, DB, worker heartbeat, printer, backups (drive and free space, last dump and its error, WAL archiving, the problem in words; step 7.1), disk, internet (§5.8) |
-| `GET /system/backup-status` | session | Step 7.1 (AT-80): `{problem, message, since}` for the banner on every device; `problem` is `drive_missing` (5 minutes without the drive), `archive_failing`, `dump_failed`, `restore_test_failed` (step 7.2), `dump_overdue` (no dump for 26 hours) or null; always null where backups are not set up |
+| `GET /system/backup-status` | session | Step 7.1 (AT-80): `{problem, message, since}` (no longer shown over the screens, owner's request Jan 2027; System health shows the same); `problem` is `drive_missing` (5 minutes without the drive), `archive_failing`, `dump_failed`, `restore_test_failed` (step 7.2), `dump_overdue` (no dump for 26 hours) or null; always null where backups are not set up |
 | `GET /branding` | any signed-in staff | `{shopName, primary}` for every screen's header and buttons (step 3.12) |
 | `GET /settings` | `settings.manage` | Every owner setting with its value, `version`, label, group, hint and whether it can be changed here (time zone and business-day cutoff are set at installation), and the branding with its `version` |
 | `PATCH /settings/{key}` | `settings.manage` | `{value, expectedVersion}`; checked against the setting's rule, audited (`settings.update` with before and after), effective at once (AT-130). Money and control settings (cash rounding, stock-count approval thresholds; `financial: true` in the list) also need the owner-only `settings.financial` (`403`, RBAC review F-4). List settings (`refunds.reasons`, `assets.categories`, `assets.locations`, step 5.6) take 1–30 names, each once |
@@ -505,6 +507,7 @@ data: {"entity":{"type":"round","id":"812","version":3},"topics":["approvals","s
 | Event | Emitted when | Topics |
 |---|---|---|
 | `round.submitted` | R1/R2 | `approvals`, `session:<id>`, `table:<id>` |
+| `round.placed` | R2 by a guest or a waiter | `approvals`, `session:<id>`, `table:<id>`, `kitchen` |
 | `round.decided` | R3/R4/R5/R6 | `approvals`, `session:<id>`, `table:<id>`, `kitchen` (accepted) |
 | `round.escalated` | T2 | `approvals` |
 | `line.changed` | L1–L6 | `session:<id>`, `kitchen`, `table:<id>` |

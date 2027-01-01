@@ -17,7 +17,7 @@ test('an asset from registration to disposal, all in its history', async ({ page
   const form = page.getByRole('form', { name: 'Register an asset' });
   await form.getByLabel('Tag (empty: next AST number)').fill('ESP-01');
   await form.getByLabel('Name').fill('Espresso machine');
-  await form.getByLabel('Category').selectOption('Coffee equipment');
+  await form.getByLabel('Category', { exact: true }).selectOption('Coffee equipment');
   await form.getByLabel('Where').fill('Bar');
   await form.getByLabel('Condition').selectOption({ label: 'Good' });
   await form.getByLabel('Price (Rs)').fill('850000');

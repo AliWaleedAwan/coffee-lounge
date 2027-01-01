@@ -135,7 +135,9 @@ export function SettingRow({ setting }: { setting: Setting }) {
           ? 'number'
           : setting.key === 'billing.cash_rounding_unit'
             ? 'rounding'
-            : 'text';
+            : setting.key === 'printing.slip_style'
+              ? 'slips'
+              : 'text';
   const parsed: unknown =
     kind === 'list'
       ? value
@@ -214,6 +216,16 @@ export function SettingRow({ setting }: { setting: Setting }) {
             value: v,
             label: `Rs ${String(Number(v))}`,
           }))}
+          onChange={setValue}
+        />
+      ) : kind === 'slips' ? (
+        <SelectField
+          label={setting.label}
+          value={value}
+          options={[
+            { value: 'picture', label: 'Like the old till' },
+            { value: 'text', label: 'The printer’s own' },
+          ]}
           onChange={setValue}
         />
       ) : (

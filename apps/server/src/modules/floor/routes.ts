@@ -86,10 +86,15 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
   app.get('/floor', { config: { permission: 'tables.read' } }, async () => readFloor(pool, now()));
 
   // ------------------------------------------------------------ tables and QR codes
-  app.get('/tables', { config: { permission: 'tables.manage' } }, async () => ({
-    items: await tables.listTables(pool),
-    entryPoints: await tables.listEntryPoints(pool),
-  }));
+  app.get('/tables', { config: { permission: 'tables.manage' } }, async (request) => {
+    const base = guestBase(request);
+    return {
+      items: await tables.listTables(pool),
+      entryPoints: await tables.listEntryPoints(pool),
+      /** What the shop's order screen opens (no login). */
+      selfOrderUrl: base ? `${base}/self-order` : null,
+    };
+  });
 
   app.post('/tables', { config: { permission: 'tables.manage' } }, async (request, reply) => {
     const body = parseInput(z.object(tableFields).strict(), request.body);

@@ -9,7 +9,7 @@
 | ID | Decision |
 |---|---|
 | DEC-01 | Single shop; no multi-branch model |
-| DEC-04 | QR orders require staff approval before kitchen |
+| DEC-04 | QR orders require staff approval before kitchen. **Changed by the owner, Jan 2027:** guests' orders go straight to the kitchen; the approval step is a setting (`orders.guest_approval`), off at first |
 | DEC-05 | Reserve stock on acceptance; consume on preparation completion (= **Picked up**, D-33) |
 | DEC-06 | Insufficient stock blocks affected items |
 | DEC-08 | Cash + manual card (+ manual transfer methods, D-37); one consolidated bill per session |
@@ -57,7 +57,7 @@
 | D-13 | Split tender allowed; split bill not supported; refunds by owner (manager only if granted) with step-up approval, refund to original method; requester ≠ approver | ✅ G1 |
 | D-14 | Manual discounts (% or fixed, line or bill) with reason; cashier ≤ 10 %, manager ≤ 20 %, above that owner step-up; scheduled item/category promotions (% or fixed, date/day/time windows); no combos, BOGO or coupons | ✅ G1 |
 | D-16 | `tax_total = 0` stored on every invoice; whole-rupee prices; invoice total rounded to the nearest **Rs 1** with an explicit rounding line | ✅ G1 |
-| D-17 | 80 mm. Kitchen ticket prints automatically on acceptance; customer receipt at settlement; no separate per-round reception slip; reprints labelled | ✅ G1 |
+| D-17 | 80 mm. Kitchen ticket prints automatically on acceptance; customer receipt at settlement; no separate per-round reception slip; reprints labelled. **Changed by the owner, Jan 2027:** every order prints two slips laid out like the old till's, "For Kitchen Only" and "For Customer Only", neither with prices | ✅ G1 |
 | D-18 | Count variance > 2 % **or** > Rs 1,000 per item needs owner/manager approval; count below reserved → record truth, shortfall alert, block new acceptances for that item | ✅ G1 |
 | D-19 | No depreciation, supplier payables or accrued wages at launch; "recorded operating result" label | ✅ G1 |
 | D-20 | Owner's own SMTP mailbox; daily day-end PDF + weekly summary | ✅ G1 |
@@ -72,12 +72,21 @@
 | D-31 | Ledger "edit" = create/reverse only; inventory "delete" = archive/reverse; "Resources Management" includes the asset register | ✅ G1 |
 | D-32 | No remote owner access at launch | ✅ G1 |
 
+**Owner's requests of Jan 2027**
+
+- **Order without a login:** the address `/self-order` on the guest port, kept open on a tablet or PC in the shop. A welcome asks for the name, the mobile number (11 digits, starting with 03) and one of the shop's locations, or Takeaway; then the person chooses the items; the order goes to the kitchen and the slips print.
+- **Order numbers** are one running count without a date. They continue the old till's (setting `orders.next_number`) and never start again. An order added to a visit keeps its number with `-2`, `-3` … behind it.
+- **No backup or disk-space warning over the screens,** for anyone. Both stay on System health.
+
 ## 4. Operational parameters (settings, changeable by owner)
 
 | Setting | Initial value | Source |
 |---|---|---|
 | `shop.timezone` | Asia/Karachi | D-22 |
 | `shop.business_day_cutoff` | 04:00 | D-22 |
+| `orders.next_number` | 8060001 (Settings always shows the number that comes next; it only goes up) | Owner, Jan 2027 |
+| `orders.guest_approval` | false (true: guests' orders wait under Approvals) | Owner, Jan 2027 (DEC-04) |
+| `printing.slip_style` | picture (like the old till's slips; text: the printer's own letters) | Owner, Jan 2027 (D-17) |
 | `orders.price_lock_minutes` | 30 | D-08 |
 | `orders.escalation_minutes` | 3 | D-36 |
 | `orders.takeaway_unpaid_expiry_minutes` | 30 | D-40 |

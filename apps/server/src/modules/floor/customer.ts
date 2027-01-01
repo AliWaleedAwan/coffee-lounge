@@ -10,6 +10,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import type { Queryable } from '../../platform/db/pool.ts';
 import { AppError } from '../../platform/errors.ts';
+import { readSetting } from '../../platform/settings.ts';
 import { parseInput } from '../../platform/validation.ts';
 import { guestOrderingOpen, readBranding } from '../settings/index.ts';
 import { readMenu } from '../catalog/index.ts';
@@ -167,6 +168,8 @@ export async function customerFloorRoutes(
       branding: { shopName: branding.shopName, primary: branding.primary },
       /** Guests order by QR within the shop's hours (AT-130); staff always can. */
       hours,
+      /** Off: the order goes straight to the kitchen (orders.guest_approval). */
+      staffApprove: await readSetting(pool, 'orders.guest_approval', z.boolean()),
       entry: {
         kind: entry.kind,
         label: entry.label,

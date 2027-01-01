@@ -30,6 +30,8 @@ export interface ComposerProps {
   /** 1-based positions of cart lines the server could not make. */
   flagged?: number[];
   disabled?: boolean;
+  /** Where item photos are fetched from; the staff API by default. */
+  photoBase?: string;
   /** The order above the menu (the counter's narrow column), not beside it. */
   cartFirst?: boolean;
 }
@@ -41,7 +43,7 @@ export function Composer(props: ComposerProps) {
       <MenuPicker
         categories={props.categories}
         disabled={props.disabled}
-        photoBase={API_BASE}
+        photoBase={props.photoBase ?? API_BASE}
         onAdd={(line) => {
           props.onCartChange(addToCart(props.cart, line));
         }}

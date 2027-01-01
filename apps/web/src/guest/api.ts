@@ -83,3 +83,9 @@ export const memo = {
     }
   },
 };
+
+/** Positions of the lines the shop cannot make now. */
+export function shortLines(error: unknown): number[] {
+  const lineNos = error instanceof GuestError ? error.body['lineNos'] : null;
+  return Array.isArray(lineNos) ? lineNos.map(Number) : [];
+}

@@ -10,8 +10,7 @@ import type { Queryable } from '../../platform/db/pool.ts';
 import type { Tx } from '../../platform/db/tx.ts';
 import { AppError } from '../../platform/errors.ts';
 import { publish } from '../../platform/outbox.ts';
-import { businessDateOf } from '../../platform/settings.ts';
-import { requestPrint, stationPrinter } from '../printing/index.ts';
+import { orderPrinters, requestPrint } from '../printing/index.ts';
 
 export interface TicketDisplay {
   item: string;
@@ -46,10 +45,18 @@ async function kitchenTemplate(tx: Tx): Promise<string> {
   return id;
 }
 
-async function ticketNo(tx: Tx, now: Date): Promise<string> {
-  const businessDate = await businessDateOf(tx, now);
-  const n = await tx.nextNumber('ticket', businessDate);
-  return `K-${businessDate.slice(5, 7)}${businessDate.slice(8, 10)}-${n.padStart(3, '0')}`;
+/** The order's number; what follows the first ticket adds a count: 8060001, 8060001-2. */
+async function ticketNo(tx: Tx, roundId: string): Promise<string> {
+  // The caller holds the session's lock, so two tickets of one order never count at once.
+  const { rows } = await tx.query<{ session_no: string; n: number }>(
+    `SELECT s.session_no, (SELECT count(*)::int FROM cl.kitchen_tickets k
+                             JOIN cl.order_rounds kr ON kr.id = k.round_id
+                            WHERE kr.session_id = s.id) + 1 AS n
+       FROM cl.order_rounds r JOIN cl.dining_sessions s ON s.id = r.session_id WHERE r.id = $1`,
+    [roundId],
+  );
+  const { session_no = '', n = 1 } = rows[0] ?? {};
+  return n === 1 ? session_no : `${session_no}-${String(n)}`;
 }
 
 /** Stations for the round's lines: the item's station, else the shop's kitchen (D-26). */
@@ -94,14 +101,13 @@ async function insertTicket(
     kind: 'new' | 'supplement' | 'correction' | 'void';
     supersedes?: string;
     status: 'open' | 'completed';
-    now: Date;
   },
 ): Promise<string> {
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO cl.kitchen_tickets (ticket_no, round_id, station_id, kind, supersedes_ticket_id, template_id, status)
      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::text`,
     [
-      await ticketNo(tx, input.now),
+      await ticketNo(tx, input.roundId),
       input.roundId,
       input.stationId,
       input.kind,
@@ -113,9 +119,8 @@ async function insertTicket(
   return rows[0]?.id ?? '';
 }
 
-/** Its print job, if the station has a printer (PRINTING_HARDWARE.md §5). Staff screens show the ticket either way. */
-async function printTicket(tx: Tx, ticketId: string, stationId: string): Promise<void> {
-  const printerId = await stationPrinter(tx, stationId);
+/** Its print job, if the shop has a printer (PRINTING_HARDWARE.md §5). Staff screens show the ticket either way. */
+async function printTicket(tx: Tx, ticketId: string, printerId: string | null): Promise<void> {
   if (printerId !== null)
     await requestPrint(tx, { printerId, documentType: 'kitchen_ticket', documentId: ticketId });
 }
@@ -125,7 +130,6 @@ export async function ticketsForRound(
   tx: Tx,
   roundId: string,
   sessionId: string,
-  now: Date,
 ): Promise<string[]> {
   await assignStations(tx, roundId);
   const { rows: lines } = await tx.query<LineForTicket & { qty: number }>(
@@ -140,13 +144,13 @@ export async function ticketsForRound(
   );
   const display = await displayOf(tx, lines);
   const ids: string[] = [];
+  let customerPrinter: string | null = null;
   for (const stationId of [...new Set(lines.map((l) => l.station_id))]) {
     const ticketId = await insertTicket(tx, {
       roundId,
       stationId,
       kind: earlier.length > 0 ? 'supplement' : 'new',
       status: 'open',
-      now,
     });
     for (const l of lines.filter((x) => x.station_id === stationId)) {
       await tx.query(
@@ -154,9 +158,18 @@ export async function ticketsForRound(
         [ticketId, l.id, l.qty, JSON.stringify(display.get(l.id))],
       );
     }
-    await printTicket(tx, ticketId, stationId);
+    const printers = await orderPrinters(tx, stationId);
+    await printTicket(tx, ticketId, printers.kitchen);
+    customerPrinter ??= printers.customer;
     ids.push(ticketId);
   }
+  // The customer's slip follows the kitchen's: one for the order, however many stations make it.
+  if (customerPrinter !== null)
+    await requestPrint(tx, {
+      printerId: customerPrinter,
+      documentType: 'order_slip',
+      documentId: roundId,
+    });
   return ids;
 }
 
@@ -168,7 +181,6 @@ export async function correctionTicket(
   tx: Tx,
   lineId: string,
   qty: number,
-  now: Date,
 ): Promise<string | null> {
   const { rows: originals } = await tx.query<{ id: string; round_id: string; station_id: string }>(
     `SELECT k.id::text, k.round_id::text, k.station_id::text FROM cl.kitchen_tickets k
@@ -192,7 +204,6 @@ export async function correctionTicket(
     kind: nothingLeft ? 'void' : 'correction',
     supersedes: original.id,
     status: 'completed',
-    now,
   });
   const { rows: line } = await tx.query<LineForTicket>(
     'SELECT id::text, station_id::text, item_name_snap, variant_name_snap, notes FROM cl.order_lines WHERE id = $1',
@@ -203,7 +214,7 @@ export async function correctionTicket(
     'INSERT INTO cl.kitchen_ticket_lines (ticket_id, order_line_id, qty, display) VALUES ($1, $2, $3, $4)',
     [ticketId, lineId, qty, JSON.stringify({ ...display.get(lineId), cancelled: true })],
   );
-  await printTicket(tx, ticketId, original.station_id);
+  await printTicket(tx, ticketId, (await orderPrinters(tx, original.station_id)).kitchen);
   return ticketId;
 }
 

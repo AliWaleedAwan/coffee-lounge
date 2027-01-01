@@ -8,7 +8,7 @@ Short, numbered steps for the moments that matter. Print §1 and §2 and keep th
 2. If the counter app shows **Server unavailable**, wait 2 minutes; then §5.
 3. Check the receipt printer has paper; **Settings** → **Printers** → **Test print** if in doubt.
 4. Cashier: **Bills & payments** → **Opening float (Rs)** → **Open shift**.
-5. A red banner on the screen? Read it: backups (§4), printer (§3), connection (§5).
+5. A red banner on the screen? Read it: printer (§3), connection (§5). Backup problems show only on **System health** (§4).
 
 ## 2. Closing
 
@@ -31,8 +31,8 @@ Short, numbered steps for the moments that matter. Print §1 and §2 and keep th
 ### 4.1 The Monday swap
 1. Unplug the drive in the iMac (labelled A or B). 2. Plug in the other one (same port). 3. Take the first one home. The system recognises the drive and makes a full copy on it within a few minutes; **System health** shows it.
 
-### 4.2 Red banners
-| Banner | Do |
+### 4.2 Backup problems on System health
+| Message | Do |
 |---|---|
 | "Backup drive missing" | Plug in a CL-BACKUP drive. Nothing is lost: the copies wait on the iMac and catch up |
 | "Backups are failing" / "Last night's backup failed" | Open **System health** for the reason (drive full, drive read-only, unplugged during the backup). Plug in the other drive if it is the drive; tell the technician if it persists |

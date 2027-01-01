@@ -75,6 +75,28 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     schema: BUSINESS_HOURS,
     editable: true,
   },
+  // Owner's requests (Jan 2027): numbers without a date, no approval, the old till's slips.
+  'orders.next_number': {
+    label: 'Order numbers continue from',
+    group: 'Orders',
+    hint: 'The next order gets this number, then one more each time, never starting again. It must be higher than every number used so far, e.g. one more than the old till’s last slip',
+    schema: z.number().int().min(1).max(999_999_999),
+    editable: true,
+  },
+  'orders.guest_approval': {
+    label: 'Staff accept guests’ orders first',
+    group: 'Orders',
+    hint: 'Off: an order from a guest’s phone or the order screen goes straight to the kitchen. On: it waits under Approvals',
+    schema: z.boolean(),
+    editable: true,
+  },
+  'printing.slip_style': {
+    label: 'Letters on the order slips',
+    group: 'Orders',
+    hint: 'Like the old till’s slips, or the printer’s own letters (choose these if a printer cannot print the slips)',
+    schema: z.enum(['picture', 'text']),
+    editable: true,
+  },
   'orders.price_lock_minutes': {
     label: 'Price held for a sent order (minutes)',
     group: 'Orders',
@@ -240,6 +262,9 @@ export async function listSettings(db: Queryable) {
     version: number;
     updated_at: Date;
   }>('SELECT key, value, version, updated_at FROM cl.system_settings ORDER BY key');
+  const { rows: orders } = await db.query<{ next: number }>(
+    'SELECT (last_value + CASE WHEN is_called THEN 1 ELSE 0 END)::int AS next FROM cl.order_numbers',
+  );
   return {
     items: rows.flatMap((r) => {
       const rule = SETTINGS[r.key];
@@ -247,7 +272,8 @@ export async function listSettings(db: Queryable) {
       return [
         {
           key: r.key,
-          value: r.value,
+          // The number the next order really gets, not the one typed in once.
+          value: r.key === 'orders.next_number' ? (orders[0]?.next ?? r.value) : r.value,
           version: r.version,
           label: rule.label,
           group: rule.group,
@@ -278,6 +304,22 @@ async function requireBetweenDays(tx: Tx): Promise<void> {
   }
 }
 
+/** Only forwards: a number that was used, or may have been, never comes back. */
+async function continueOrdersFrom(tx: Tx, next: number): Promise<void> {
+  const { rows } = await tx.query<{ last: string; used: boolean }>(
+    'SELECT last_value::text AS last, is_called AS used FROM cl.order_numbers',
+  );
+  const last = Number(rows[0]?.last ?? 0);
+  const used = rows[0]?.used === true;
+  if (used && next <= last) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `Order ${String(last)} is taken already. Choose a higher number.`,
+    );
+  }
+  await tx.query(`SELECT setval('cl.order_numbers', $1, false)`, [next]);
+}
+
 export async function updateSetting(
   tx: Tx,
   who: Who,
@@ -300,6 +342,7 @@ export async function updateSetting(
   }
   if (key === 'reports.sale_folder' || key === 'reports.purchase_folder')
     await tryFolder(String(parsed.data));
+  if (key === 'orders.next_number') await continueOrdersFrom(tx, Number(parsed.data));
   const { rows: before } = await tx.query<{ value: unknown }>(
     'SELECT value FROM cl.system_settings WHERE key = $1 FOR UPDATE',
     [key],

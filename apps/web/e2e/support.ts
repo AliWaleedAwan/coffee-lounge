@@ -63,3 +63,16 @@ export async function openArea(page: Page, name: string): Promise<void> {
 export async function navLabels(page: Page): Promise<string[]> {
   return page.getByRole('navigation', { name: 'Main' }).getByRole('link').allTextContents();
 }
+
+/** Settings → "Staff accept guests’ orders first", by the owner logged in on this page. */
+export async function staffAcceptFirst(page: Page, on: boolean): Promise<void> {
+  const settings = (await (await page.request.get('/api/staff/v1/settings')).json()) as {
+    items: { key: string; version: number }[];
+  };
+  const version = settings.items.find((i) => i.key === 'orders.guest_approval')?.version;
+  const res = await page.request.patch('/api/staff/v1/settings/orders.guest_approval', {
+    data: { value: on, expectedVersion: version },
+    headers: { 'x-cl-request': '1' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+}

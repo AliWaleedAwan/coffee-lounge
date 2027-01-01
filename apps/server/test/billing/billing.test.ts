@@ -20,6 +20,7 @@ import { withTransaction } from '../../src/platform/db/tx.ts';
 import { race, raceRuns, repeatRace, tally } from '../support/concurrency.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 import { decodeEscPos } from '../support/escpos/decoder.ts';
 
 let fx: IdentityFixture;
@@ -145,6 +146,7 @@ const ctxAt = (now = new Date()) => ({ key: randomUUID(), correlationId: randomU
 beforeAll(async () => {
   fx = await identityFixture({ sessionRole: 'cl_app' });
   staffAuth.user.id = fx.ownerId;
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   await fx.addUser('cash-b', ['cashier']);
   await fx.addUser('cash-c', ['cashier']);

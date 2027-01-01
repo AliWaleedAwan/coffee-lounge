@@ -26,6 +26,7 @@
     "@fastify/static": "10.1.6",
     "age-encryption": "0.3.1",
     "fastify": "5.12.5",
+    "fontkit": "2.0.4",
     "graphile-worker": "0.18.0",
     "nodemailer": "10.1.7",
     "pdfkit": "0.20.2",

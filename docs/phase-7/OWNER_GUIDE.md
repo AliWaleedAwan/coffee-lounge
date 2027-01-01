@@ -33,6 +33,9 @@ For you, the owner, and anyone you make a manager. Staff training sheets are in 
 | Guest ordering hours, thresholds and lists (refund reasons, asset places …) | **Settings** | Owner, manager; financial ones owner only |
 | Receipt layout: your own text above and below the bill (NTN, opening hours, Wi-Fi, a thank-you), sizes, bold, alignment, whether the address and the cashier's name print. The right side shows the receipt exactly as the printer will print it; **Save receipt design**, or **Back to the standard receipt** | **Receipt design** | Owner |
 | Item photos (JPEG or PNG, at most 2 MB, square looks best): guests see them on the QR menu | **Menu & recipes** → **Edit** an item → **Photo** | Whoever edits the menu |
+| Order numbers: the number the next order gets. It can only go up | **Settings** → **Order numbers continue from** | Owner, manager |
+| Whether staff accept guests' orders before the kitchen gets them (off at first) | **Settings** → **Staff accept guests' orders first** | Owner, manager |
+| The order screen without a login: open its address on a tablet or PC in the shop and leave it open | **Floor** → **Tables & QR codes** | Owner, manager |
 | Printers, test print | **Settings** → **Printers** | Owner, manager |
 | The mailbox for scheduled e-mails (I-17) | **Settings** → **E-mail (scheduled reports)**: provider's server, port, your address, an **app password** you create at your provider; **Send a test** | You only |
 | The off-site copy of the backups (I-22) | **Settings** → **Off-site copy of the backups**: endpoint, region, bucket, key ID and secret key; **Test** | You only |
@@ -61,11 +64,11 @@ What happens by itself:
 
 What you do:
 
-1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). The red banner "Backup drive missing" appears on the shop PC, and for the owner and managers, if no drive is in for 5 minutes.
-2. **Check System health** now and then: the backup drive, the last backup, the weekly test restore, the off-site copy.
+1. **Every Monday:** swap the backup drives (unplug A, plug in B, take A home). No screen warns you about a missing drive any more, so look at System health after each swap.
+2. **Check System health** every week: the backup drive, the last backup, the weekly test restore, the off-site copy.
 3. **Once a year (and before go-live):** the key check, DRILL-4: open last night's backup with the key from your USB key ([CHECKLISTS.md](CHECKLISTS.md)).
 
-A red banner about backups on any device: see RUNBOOKS.md §4.
+If System health shows a problem with the backups: see RUNBOOKS.md §4.
 
 ## 7. Restores: only for disasters
 

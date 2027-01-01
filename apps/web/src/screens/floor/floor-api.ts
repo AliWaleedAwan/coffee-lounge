@@ -73,7 +73,8 @@ export function useFloor() {
 export function useManagedTables() {
   return useQuery({
     queryKey: TABLES_KEY,
-    queryFn: ({ signal }) => api<{ items: ManagedTable[] }>('/tables', { signal }),
+    queryFn: ({ signal }) =>
+      api<{ items: ManagedTable[]; selfOrderUrl?: string | null }>('/tables', { signal }),
     meta: TOPICS,
   });
 }
