@@ -57,7 +57,7 @@
 | D-13 | Split tender allowed; split bill not supported; refunds by owner (manager only if granted) with step-up approval, refund to original method; requester ≠ approver | ✅ G1 |
 | D-14 | Manual discounts (% or fixed, line or bill) with reason; cashier ≤ 10 %, manager ≤ 20 %, above that owner step-up; scheduled item/category promotions (% or fixed, date/day/time windows); no combos, BOGO or coupons | ✅ G1 |
 | D-16 | `tax_total = 0` stored on every invoice; whole-rupee prices; invoice total rounded to the nearest **Rs 1** with an explicit rounding line | ✅ G1 |
-| D-17 | 80 mm. Kitchen ticket prints automatically on acceptance; customer receipt at settlement; no separate per-round reception slip; reprints labelled. **Changed by the owner, Jan 2027:** every order prints two slips laid out like the old till's, "For Kitchen Only" and "For Customer Only", neither with prices | ✅ G1 |
+| D-17 | 80 mm. Kitchen ticket prints automatically on acceptance; customer receipt at settlement; no separate per-round reception slip; reprints labelled. **Changed by the owner, Jan 2027:** every order prints two slips laid out like the old till's, "For Kitchen Only" and "For Customer Only", neither with prices. Later that month: cancelled items and orders print nothing, and an order completed at the till before it was sent prints the bill only (the kitchen sees it on its screen) | ✅ G1 |
 | D-18 | Count variance > 2 % **or** > Rs 1,000 per item needs owner/manager approval; count below reserved → record truth, shortfall alert, block new acceptances for that item | ✅ G1 |
 | D-19 | No depreciation, supplier payables or accrued wages at launch; "recorded operating result" label | ✅ G1 |
 | D-20 | Owner's own SMTP mailbox; daily day-end PDF + weekly summary | ✅ G1 |
@@ -67,14 +67,14 @@
 | D-24 | Registered devices + personal PIN quick-switch; full password for owner and on first login | ✅ G1 |
 | D-25 | Keep transactions indefinitely; redact delivery customer name/phone/e-mail/address after 12 months | ✅ G1 |
 | D-27 | English UI; Unicode fonts for Urdu item names; "Rs" with thousands separators | ✅ G1 |
-| D-28 | No tips at launch | ✅ G1 |
+| D-28 | No tips at launch. **Changed by the owner, Jan 2027:** a tip may come with a payment, by the same method. It is the staff's money: shown on the bill and in the cash shift and reports on its own line, never in sales or profit. Handing cash tips to the staff is a "paid out" on the shift | ✅ G1 |
 | D-30 | **CONFIRMED 19 Oct 2026: clickable HTML prototypes produced in this project** (no Figma) | — |
 | D-31 | Ledger "edit" = create/reverse only; inventory "delete" = archive/reverse; "Resources Management" includes the asset register | ✅ G1 |
 | D-32 | No remote owner access at launch | ✅ G1 |
 
 **Owner's requests of Jan 2027**
 
-- **Order without a login:** the address `/self-order` on the guest port, kept open on a tablet or PC in the shop. A welcome asks for the name, the mobile number (11 digits, starting with 03) and one of the shop's locations, or Takeaway; then the person chooses the items; the order goes to the kitchen and the slips print.
+- **Order without a login:** the address `/self-order` on the guest port, kept open on a tablet or PC in the shop. A welcome asks for the name, the mobile number (11 digits, starting with 03) and one of the shop's locations, or Takeaway; then the person chooses the items; the order goes to the kitchen and the slips print. Left alone, the screen asks before it clears for the next person: an unfinished order after 3 minutes, an order number after 30 seconds, each with 30 seconds to answer.
 - **Order numbers** are one running count without a date. They continue the old till's (setting `orders.next_number`) and never start again. An order added to a visit keeps its number with `-2`, `-3` … behind it.
 - **No backup or disk-space warning over the screens,** for anyone. Both stay on System health.
 
@@ -84,7 +84,7 @@
 |---|---|---|
 | `shop.timezone` | Asia/Karachi | D-22 |
 | `shop.business_day_cutoff` | 04:00 | D-22 |
-| `orders.next_number` | 8060001 (Settings always shows the number that comes next; it only goes up) | Owner, Jan 2027 |
+| `orders.next_number` | 8060001 (Settings always shows the number that comes next. It goes up; a wrong number can be put right before orders use it, but a used number never comes back) | Owner, Jan 2027 |
 | `orders.guest_approval` | false (true: guests' orders wait under Approvals) | Owner, Jan 2027 (DEC-04) |
 | `printing.slip_style` | picture (like the old till's slips; text: the printer's own letters) | Owner, Jan 2027 (D-17) |
 | `orders.price_lock_minutes` | 30 | D-08 |
@@ -104,6 +104,7 @@
 | `display.clock_24h` | false (times in AM/PM; true for 24-hour) | owner, Dec 2026 |
 | `refunds.reasons` | Wrong order · Quality · Cold or late · Order cancelled · Charged twice · Other | Phase 5 step 5.6 (refund form) |
 | `assets.categories` | Furniture · Cutlery & crockery · Kitchen equipment · Coffee equipment · Refrigeration · Devices & electronics · POS hardware · Decoration · Cleaning · Other | Phase 5 step 5.6 |
+| `delivery.locations` | The shop's 43 places, from New Chirat Line to Gate No. 4 | Owner, Jan 2027 (where the riders go) |
 | `floor.locations` | Family Hall · Bachelor Room · Gazebo One · Gazebo Two · Gazebo Three · Gazebo Four · Front Lawn · Side Lawn · Veranda Left Side · Veranda Right Side | Owner, Dec 2026 (where an order is served; the shop's own places) |
 | `menu.show_photos` | true | Owner, Dec 2026 (item photos on the guest's and the waiter's menu) |
 | `reports.sale_folder` | empty (not used until a folder on the shop PC is chosen) | Owner, Dec 2026 (day-wise Excel files; FINANCE_REPORTING.md §8.1) |

@@ -187,6 +187,9 @@ export class Book {
     );
 
     let book = this.zip.text('xl/workbook.xml');
+    // Some programs name the relationships on each sheet instead of once for the file.
+    if (!/<workbook\s(?:[^>"]|"[^"]*")*?xmlns:r=/.test(book))
+      book = book.replace(/<workbook(?=[\s>])/, () => `<workbook xmlns:r="${REL}"`);
     const ids = elements(book, 'sheet').map((s) => Number(attribute(s.open, 'sheetId') ?? 0));
     const tag = `<sheet name="${escapeXml(name)}" sheetId="${String(Math.max(0, ...ids) + 1)}" r:id="${id}"/>`;
     if (first) {

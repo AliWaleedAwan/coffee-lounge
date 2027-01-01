@@ -80,7 +80,13 @@ export function renderSlip(
   fonts: SlipFonts | null = style === 'picture' ? windowsFonts() : null,
 ): Buffer {
   if (style === 'text' || !fonts) return textSlip(s, o);
-  const picture = drawSlip(s, o, fonts);
+  let picture: DotCanvas;
+  try {
+    picture = drawSlip(s, o, fonts);
+  } catch {
+    // A damaged font can open and fail only at a letter: a plain slip, not a stopped printer.
+    return textSlip(s, o);
+  }
   return new EscPos().picture(picture).cut(o.canCut).bytes();
 }
 

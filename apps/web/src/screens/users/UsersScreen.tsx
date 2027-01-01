@@ -123,8 +123,9 @@ function People({ canRoles, isOwner }: { canRoles: boolean; isOwner: boolean }) 
   return (
     <>
       <div role="note" className="banner banner-info">
-        The owner manages everyone. A manager manages waiters, cashiers, kitchen and stock staff.
-        {isOwner ? ' To allow that, switch on “Add staff and PINs” for the Manager role.' : ''}
+        {isOwner
+          ? 'You manage everyone. A manager sees and manages waiters, cashiers, kitchen and stock staff, never the owner. To allow that, switch on “Add staff and PINs” for the Manager role.'
+          : 'You manage waiters, cashiers, kitchen and stock staff.'}
       </div>
       {users.data ? (
         <Waiters

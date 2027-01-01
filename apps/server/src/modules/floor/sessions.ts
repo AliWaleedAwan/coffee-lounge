@@ -54,6 +54,8 @@ export async function sessionChanged(
 
 /** One running count for ever, without a date (owner's request, Jan 2027; 0046). */
 async function nextSessionNo(tx: Tx): Promise<string> {
+  // Orders do not wait for each other, only for the owner changing the count (settings).
+  await tx.query(`SELECT pg_advisory_xact_lock_shared(hashtext('order_numbers'))`);
   const { rows } = await tx.query<{ n: string }>(`SELECT nextval('cl.order_numbers')::text AS n`);
   const n = rows[0]?.n;
   if (n === undefined) throw new Error('no order number');
@@ -94,9 +96,9 @@ async function activeSessionAt(tx: Tx, tableId: string): Promise<SessionRow | un
 async function insertSession(
   tx: Tx,
   input: {
-    /** null: a takeaway (or, with `orderType`, a delivery). */
+    /** null: a takeaway (or, with `orderType`, a delivery or a service at no table). */
     tableId: string | null;
-    orderType?: 'takeaway' | 'delivery';
+    orderType?: SessionRow['order_type'];
     via: 'qr' | 'staff';
     userId?: string;
     entryPointId?: string;
@@ -167,13 +169,14 @@ export async function openTableSession(
 
 /**
  * S2 / S3 by staff: a takeaway for a guest at the counter, or a delivery taken by phone,
- * WhatsApp or in person. Every customer detail is optional (D-05).
+ * WhatsApp or in person. Every customer detail is optional (D-05). A `dine_in` here is the
+ * till's Service (owner, Jan 2027): served at a location, without a table.
  */
 export async function openStaffSession(
   tx: Tx,
   who: Who,
   input: {
-    orderType: 'takeaway' | 'delivery';
+    orderType: SessionRow['order_type'];
     customerName?: string | undefined;
     customerPhone?: string | undefined;
     customerEmail?: string | undefined;

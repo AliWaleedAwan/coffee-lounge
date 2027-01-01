@@ -4,7 +4,8 @@
  * `void` ticket when accepted units are cancelled (K2). Content never changes; only the
  * status moves (K3/K4). Ticket content is built from a fixed list of fields: names, size,
  * choices, quantity and notes. Prices, payments and guest details cannot appear (AT-99).
- * Printing joins in step 3.6.
+ * A cancellation is recorded as a ticket, but prints nothing (owner, Jan 2027): the kitchen's
+ * screen no longer shows the item.
  */
 import type { Queryable } from '../../platform/db/pool.ts';
 import type { Tx } from '../../platform/db/tx.ts';
@@ -125,11 +126,15 @@ async function printTicket(tx: Tx, ticketId: string, printerId: string | null): 
     await requestPrint(tx, { printerId, documentType: 'kitchen_ticket', documentId: ticketId });
 }
 
-/** K1, inside the acceptance transaction (after the stock, before nothing else locks). */
+/**
+ * K1, inside the acceptance transaction (after the stock, before nothing else locks). `print` off:
+ * the order is paid at the till at once, and only its bill prints (owner, Jan 2027).
+ */
 export async function ticketsForRound(
   tx: Tx,
   roundId: string,
   sessionId: string,
+  print = true,
 ): Promise<string[]> {
   await assignStations(tx, roundId);
   const { rows: lines } = await tx.query<LineForTicket & { qty: number }>(
@@ -158,10 +163,11 @@ export async function ticketsForRound(
         [ticketId, l.id, l.qty, JSON.stringify(display.get(l.id))],
       );
     }
+    ids.push(ticketId);
+    if (!print) continue;
     const printers = await orderPrinters(tx, stationId);
     await printTicket(tx, ticketId, printers.kitchen);
     customerPrinter ??= printers.customer;
-    ids.push(ticketId);
   }
   // The customer's slip follows the kitchen's: one for the order, however many stations make it.
   if (customerPrinter !== null)
@@ -214,7 +220,6 @@ export async function correctionTicket(
     'INSERT INTO cl.kitchen_ticket_lines (ticket_id, order_line_id, qty, display) VALUES ($1, $2, $3, $4)',
     [ticketId, lineId, qty, JSON.stringify({ ...display.get(lineId), cancelled: true })],
   );
-  await printTicket(tx, ticketId, (await orderPrinters(tx, original.station_id)).kitchen);
   return ticketId;
 }
 
@@ -310,7 +315,8 @@ function whereOf(r: {
   location: string | null;
 }): string {
   const name =
-    r.table_name ?? `${r.order_type === 'delivery' ? 'Delivery' : 'Takeaway'} ${r.session_no}`;
+    r.table_name ??
+    `${r.order_type === 'delivery' ? 'Delivery' : r.order_type === 'dine_in' ? 'Dine-in' : 'Takeaway'} ${r.session_no}`;
   return r.location ? `${name} · ${r.location}` : name;
 }
 

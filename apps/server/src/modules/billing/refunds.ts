@@ -83,6 +83,8 @@ export interface PaymentView {
   provider: Provider | null;
   reference: string | null;
   amount: string;
+  /** Taken with it for the staff; moves with a method correction, never refunded. */
+  tip: string | null;
   refunded: string;
   refundable: string;
   corrected: boolean;
@@ -145,7 +147,7 @@ async function paymentsOf(db: Queryable, invoiceId: string): Promise<PaymentView
             COALESCE(c.method, p.method) AS method,
             CASE WHEN c.id IS NOT NULL THEN c.transfer_provider ELSE p.transfer_provider END AS provider,
             CASE WHEN c.id IS NOT NULL THEN c.reference ELSE p.reference END AS reference,
-            p.amount::text,
+            p.amount::text, (SELECT x.amount::text FROM cl.tips x WHERE x.payment_id = p.id) AS tip,
             COALESCE(f.refunded, 0)::numeric(14,2)::text AS refunded,
             (p.amount - COALESCE(f.refunded, 0))::numeric(14,2)::text AS refundable,
             c.id IS NOT NULL AS corrected, p.created_at AS "takenAt",
@@ -171,7 +173,8 @@ export async function readRefundable(db: Queryable, invoiceId: string): Promise<
             COALESCE((SELECT sum(r.amount) FROM cl.refunds r WHERE r.invoice_id = i.id AND r.kind = 'refund'), 0)
               ::numeric(14,2)::text AS refunded,
             i.business_date::text AS "businessDate", s.id::text AS "sessionId",
-            COALESCE(t.name, CASE WHEN d.id IS NOT NULL THEN 'Delivery · ' ELSE 'Takeaway · ' END
+            COALESCE(t.name, CASE s.order_type WHEN 'delivery' THEN 'Delivery · '
+                                               WHEN 'dine_in' THEN 'Dine-in · ' ELSE 'Takeaway · ' END
                              || COALESCE(s.customer_name, s.session_no)) AS "where",
             CASE WHEN d.refund_due > 0 THEN d.refund_due::text END AS "refundDue"
        FROM cl.invoices i JOIN cl.dining_sessions s ON s.id = i.session_id
@@ -358,7 +361,12 @@ export async function recordRefund(
     }
     // Out of cash: the till gives that cash up, so it must still hold it (as for a refund).
     if (input.kind === 'method_correction' && payment.method === 'cash') {
-      await assertCashInTill(tx, shiftId, amount, 'moving this payment out of cash');
+      await assertCashInTill(
+        tx,
+        shiftId,
+        amount.plus(payment.tip ?? 0),
+        'moving this payment out of cash',
+      );
     }
   }
 

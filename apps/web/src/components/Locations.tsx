@@ -30,6 +30,10 @@ export const locationOptions = (
 export const withLocation = (name: string, location: string | null | undefined): string =>
   location ? `${name} · ${location}` : name;
 
+/** What an order without a table is called. */
+export const typeName = (orderType: string): string =>
+  orderType === 'delivery' ? 'Delivery' : orderType === 'dine_in' ? 'Dine-in' : 'Takeaway';
+
 /** Changes where a visit is served. */
 export function SessionLocation({
   sessionId,

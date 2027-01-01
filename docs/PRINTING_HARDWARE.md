@@ -71,8 +71,8 @@ Your Order will be served Shortly!
 Thank You!
 ```
 
-- **Letters.** The slips are drawn as a picture with the PC's own Windows fonts (Arial, Copperplate Gothic Bold), because the printer's built-in letters look different. If a font is missing, or **Settings → Letters on the order slips** says so, they print in the printer's own letters with the same layout.
-- **Later slips.** An addition, a correction, a cancellation and a reprint say so at the top. The examples are the files `slip-*.txt` in `apps/server/test/printing/golden/`.
+- **Letters.** The slips are drawn as a picture with the PC's own Windows fonts (Arial, Copperplate Gothic Bold), because the printer's built-in letters look different. If a font is missing or damaged, or **Settings → Letters on the order slips** says so, they print in the printer's own letters with the same layout.
+- **Later slips.** An addition and a reprint say so at the top. Cancelled items and orders print nothing; the kitchen's screen shows them. An order completed at the till before it was sent prints the bill only (owner, Jan 2027; the **Hardware** page lists which printer takes each slip). The examples are the files `slip-*.txt` in `apps/server/test/printing/golden/`.
 - **Paper.** Every slip ends with 10 mm of white paper and a cut of its own, so the two slips of an order come apart. The white at the top of each is the way from the print head to the knife: the printer cannot avoid it.
 - **Not yet checked on the shop's printer:** the picture slips (§8).
 

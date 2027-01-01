@@ -16,6 +16,7 @@ import { rupees } from '../../order/cart.ts';
 import { useCommand } from '../counter/useCommand.ts';
 import { useSignedIn } from '../Shell.tsx';
 import { Loading } from '../../components/Loading.tsx';
+import { DeliveryLocationField, knownCustomer } from './customer.tsx';
 
 interface DeliveryItem {
   id: string;
@@ -460,19 +461,6 @@ function Resolve({ d, riders }: { d: DeliveryItem; riders: Rider[] }) {
   );
 }
 
-/** The customer behind a mobile number, from the old POS (owner's request, Nov 2026). */
-async function knownCustomer(mobile: string) {
-  if (mobile.replace(/\D/g, '').length < 10) return null;
-  try {
-    const res = await api<{ customer: { name: string | null; location: string | null } | null }>(
-      `/customers/lookup?mobile=${encodeURIComponent(mobile)}`,
-    );
-    return res.customer;
-  } catch {
-    return null; // a look-up that fails only means typing it in
-  }
-}
-
 function NewDelivery() {
   const writes = useWritesAllowed();
   const [known, setKnown] = useState<string | null>(null);
@@ -589,14 +577,7 @@ function NewDelivery() {
           they differ today.
         </p>
       ) : null}
-      <Field
-        label="Address"
-        maxLength={300}
-        value={form.address}
-        onChange={(e) => {
-          set('address')(e.target.value);
-        }}
-      />
+      <DeliveryLocationField value={form.address} onChange={set('address')} />
       <div className="row">
         <Field
           label="Landmark"

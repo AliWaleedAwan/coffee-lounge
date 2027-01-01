@@ -14,7 +14,7 @@
 | # | From → To | Trigger | Who | Guards | Effects |
 |---|---|---|---|---|---|
 | S1 | ∅ → open (dine-in) | First QR scan that submits, or waiter opens table | Guest (table QR) / `orders.create` | Table `active`, no active session (partial unique index) | Create session + invoice (status open). Table shows Occupied. |
-| S2 | ∅ → open (takeaway) | Counter-QR submit, or cashier starts takeaway | Guest (counter QR) / `orders.create` | — | Session without table; guest token bound to this session only |
+| S2 | ∅ → open (takeaway, or service: dine-in without a table) | Counter-QR submit, or cashier starts takeaway or service | Guest (counter QR) / `orders.create` | — | Session without table; guest token bound to this session only |
 | S3 | ∅ → open (delivery) | Staff enters delivery order | `orders.create` + `delivery.create` | — | Session + `delivery_orders` (pending_dispatch) |
 | S4 | open → checkout_requested | Guest "Request bill" or staff | Guest of this session / `invoices.read` | Status open | Flag shown to waiter/cashier. New rounds still allowed, flagged `after_bill_request` (PROVISIONAL D-12) |
 | S5 | open / checkout_requested → checkout_locked | Cashier "Prepare bill" (= invoice I2) | `invoices.lock` | No round `pending_approval`; ≥ 1 billable line | See I2 |
@@ -60,7 +60,7 @@ Lines have no approval status of their own (they follow their round). After acce
 |---|---|---|---|---|---|
 | L1 | `qty_picked_up += n` | **Picked up** (D-33) | `kitchen.pickup` (waiter, cashier, manager) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | **Consumption** (§8.3). Dine-in with `pickup_marks_served_dine_in`: also `qty_served += n` |
 | L2 | `qty_served += n` | Served / Collected / Dispatched | `orders.serve` | `qty_served + n ≤ qty_picked_up` | None on stock |
-| L3 | `qty_cancelled_unprepared += n` | Cancel, answer **"not made yet"** | `orders.void` (waiter: own assigned tables) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | Release reservations for n units; correction/void ticket; line no longer billable for n |
+| L3 | `qty_cancelled_unprepared += n` | Cancel, answer **"not made yet"** | `orders.void` (waiter: own assigned tables) | `qty_picked_up + qty_cancelled_unprepared + n ≤ qty` | Release reservations for n units; correction/void ticket on the kitchen's screen, nothing printed (owner, Jan 2027); line no longer billable for n |
 | L4 | Cancel, answer **"already made"** | Cancel after kitchen made it but before pickup | `orders.void_prepared` | Same as L3 | **L1 then L5** in one transaction: consume n units, then classify as waste (`prepared_item`) |
 | L5 | `qty_cancelled_prepared += n` | Void picked-up items (spilled, remade, refused) | `orders.void_prepared` | `qty_cancelled_prepared + n ≤ qty_picked_up` (served items may be voided, e.g. spilled or refused) | `wastage_records(prepared_item)` with cost from `order_line_costs`; **no stock credit**; not billable |
 | L6 | Comp | Give free | `discounts.comp` | Invoice not settled | `discount_applications(kind=comp)` = full line value; cost stays in COGS |

@@ -8,7 +8,8 @@
  * left standing is cleared after a while.
  */
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { newId } from '../api/new-id.ts';
 import { applyBranding } from '../branding/brand.ts';
 import { Field } from '../components/Field.tsx';
 import { Composer } from '../order/Composer.tsx';
@@ -28,9 +29,12 @@ interface Sent {
   waiting: boolean;
 }
 
-/** How long the order number stays, and how long an untouched order is kept. */
-const DONE_MS = 20_000;
+/** How long an untouched order number or order stays before the screen asks, and then clears. */
+const DONE_MS = 30_000;
 const LEFT_MS = 3 * 60_000;
+const ASK_MS = 30_000;
+/** Any of these means someone is still there. */
+const SIGNS = ['pointerdown', 'click', 'keydown', 'input', 'scroll'] as const;
 const TAKEAWAY = 'takeaway';
 
 interface Who {
@@ -47,8 +51,9 @@ export function SelfOrder() {
   const [who, setWho] = useState<Who>(NOBODY);
   const [started, setStarted] = useState(false);
   // One key for one order: a second press after a lost connection cannot order twice (AT-24).
-  const [sendKey, setSendKey] = useState(() => crypto.randomUUID());
+  const [sendKey, setSendKey] = useState(() => newId());
   const [person, setPerson] = useState(0);
+  const [asking, setAsking] = useState(false);
   const screen = useQuery({
     queryKey: ['self-order'],
     queryFn: ({ signal }) => guestApi<Screen>('/self-order', { signal }),
@@ -76,54 +81,47 @@ export function SelfOrder() {
       }),
     onError: (error) => {
       // The shop answered: the next press is a new try. No answer: the same order again.
-      if (error instanceof GuestError && error.status > 0) setSendKey(crypto.randomUUID());
+      if (error instanceof GuestError && error.status > 0) setSendKey(newId());
     },
   });
   const change = (lines: CartLine[]) => {
     setCart(lines);
-    setSendKey(crypto.randomUUID());
+    setSendKey(newId());
     send.reset();
   };
   const { reset } = send;
-  const startAgain = () => {
+  const startAgain = useCallback(() => {
     setCart([]);
     setWho(NOBODY);
     setStarted(false);
-    setSendKey(crypto.randomUUID());
+    setAsking(false);
+    setSendKey(newId());
     setPerson((n) => n + 1);
     reset();
-  };
+  }, [reset]);
 
   const sent = send.data;
   const begun =
     started || cart.length > 0 || who.name !== '' || who.phone !== '' || who.place !== '';
   useEffect(() => {
     if (!sent && !begun) return;
-    const clear = () => {
-      setCart([]);
-      setWho(NOBODY);
-      setStarted(false);
-      setSendKey(crypto.randomUUID());
-      setPerson((n) => n + 1);
-      reset();
+    const quiet = sent ? DONE_MS : LEFT_MS;
+    const ask = () => {
+      setAsking(true);
+      timer = setTimeout(startAgain, ASK_MS);
     };
-    let timer = setTimeout(clear, sent ? DONE_MS : LEFT_MS);
-    if (sent)
-      return () => {
-        clearTimeout(timer);
-      };
+    let timer = setTimeout(ask, quiet);
     const touched = () => {
       clearTimeout(timer);
-      timer = setTimeout(clear, LEFT_MS);
+      setAsking(false);
+      timer = setTimeout(ask, quiet);
     };
-    document.addEventListener('pointerdown', touched);
-    document.addEventListener('keydown', touched);
+    for (const sign of SIGNS) document.addEventListener(sign, touched, true);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener('pointerdown', touched);
-      document.removeEventListener('keydown', touched);
+      for (const sign of SIGNS) document.removeEventListener(sign, touched, true);
     };
-  }, [sent, begun, reset]);
+  }, [sent, begun, startAgain]);
 
   const data = screen.data;
   return (
@@ -168,10 +166,13 @@ export function SelfOrder() {
             hours={data.hours}
             locations={data.locations}
             who={who}
-            onChange={setWho}
+            onChange={(next) => {
+              // Another name or place is another order; the same ones are the same order again.
+              setWho(next);
+              setSendKey(newId());
+              reset();
+            }}
             onStart={() => {
-              // Another name or place is another order, not the same one again.
-              setSendKey(crypto.randomUUID());
               setStarted(true);
             }}
           />
@@ -211,6 +212,24 @@ export function SelfOrder() {
           </>
         )}
       </main>
+      {asking ? (
+        <div className="self-order-asking" role="alert">
+          <p>
+            {sent
+              ? 'This order number goes away in 30 seconds.'
+              : 'Are you still there? This order is cleared in 30 seconds.'}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setAsking(false);
+            }}
+          >
+            {sent ? 'Keep it on the screen' : 'I am still here'}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -226,6 +245,9 @@ function Welcome(props: {
   const { who, onChange } = props;
   const [asked, setAsked] = useState(false);
   const locationId = useId();
+  const nameBox = useRef<HTMLInputElement>(null);
+  const phoneBox = useRef<HTMLInputElement>(null);
+  const placeBox = useRef<HTMLSelectElement>(null);
   const errors = {
     name: who.name.trim() ? null : 'Enter your name',
     phone: /^03\d{9}$/.test(who.phone)
@@ -241,7 +263,11 @@ function Welcome(props: {
       onSubmit={(e) => {
         e.preventDefault();
         setAsked(true);
-        if (!errors.name && !errors.phone && !errors.place) props.onStart();
+        // To the first thing that is missing.
+        if (errors.name) nameBox.current?.focus();
+        else if (errors.phone) phoneBox.current?.focus();
+        else if (errors.place) placeBox.current?.focus();
+        else props.onStart();
       }}
     >
       <h1>Welcome to {props.shopName}</h1>
@@ -252,6 +278,7 @@ function Welcome(props: {
       )}
       <Field
         label="Name"
+        ref={nameBox}
         value={who.name}
         maxLength={60}
         autoComplete="off"
@@ -262,6 +289,8 @@ function Welcome(props: {
       />
       <Field
         label="Mobile number"
+        ref={phoneBox}
+        hint="11 digits, starting with 03"
         type="tel"
         inputMode="numeric"
         placeholder="03001234567"
@@ -276,6 +305,7 @@ function Welcome(props: {
         <label htmlFor={locationId}>Location</label>
         <select
           id={locationId}
+          ref={placeBox}
           value={who.place}
           aria-invalid={asked && errors.place ? true : undefined}
           aria-describedby={asked && errors.place ? `${locationId}-error` : undefined}

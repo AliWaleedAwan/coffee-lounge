@@ -12,6 +12,9 @@
  *     transaction: the next gapless invoice number of its year (AT-117), the business
  *     date with the 04:00 cutoff (AT-44), the session ends (S7) and the receipt prints.
  *
+ * A tip (owner, Jan 2027) comes with a payment, by the same method, and is kept apart from the
+ * bill: `cl.tips`, never part of the total, of sales or of profit. The cash received covers both.
+ *
  * The Idempotency-Key is the payment's own key, so a retried request never pays twice
  * (AT-11); two cashiers on one bill queue on the invoice row lock (CT-06).
  */
@@ -40,6 +43,8 @@ export interface PaymentRequest {
   reference?: string | undefined;
   /** Transfers: the person taking payment saw the money arrive in the shop's account. */
   confirmed?: boolean | undefined;
+  /** For the staff, on top of the amount. */
+  tip?: string | undefined;
   /** COD and card on delivery: the rider who collected it (set by the service, never the request). */
   collectedByRiderId?: string | undefined;
 }
@@ -59,6 +64,8 @@ export interface PaymentResult {
   receiptQueued: boolean;
 }
 
+const tipOf = (input: PaymentInput): Decimal => money.parse(input.tip ?? '0');
+
 function checkDetails(input: PaymentInput): void {
   const reference = input.reference?.trim() ?? '';
   if (reference && looksLikeCardNumber(reference)) {
@@ -71,8 +78,13 @@ function checkDetails(input: PaymentInput): void {
     if (input.tendered === undefined) {
       throw new AppError('VALIDATION_FAILED', 'Enter the cash received');
     }
-    if (money.parse(input.tendered).lt(money.parse(input.amount))) {
-      throw new AppError('VALIDATION_FAILED', 'The cash received is less than the amount');
+    if (money.parse(input.tendered).lt(money.parse(input.amount).plus(tipOf(input)))) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        tipOf(input).gt(0)
+          ? 'The cash received is less than the amount and the tip'
+          : 'The cash received is less than the amount',
+      );
     }
     if (input.provider !== undefined || reference) {
       throw new AppError('VALIDATION_FAILED', 'Cash takes no provider or reference');
@@ -171,7 +183,9 @@ export async function recordPayments(
   let change: Decimal | null = null;
   for (const [i, input] of inputs.entries()) {
     const amount = amounts[i] ?? new Decimal(0);
-    const tendered = input.method === 'cash' ? money.parse(input.tendered ?? '0') : null;
+    const tip = tipOf(input);
+    // The payment records the cash given for the bill; the tip's share is the tip's own row.
+    const tendered = input.method === 'cash' ? money.parse(input.tendered ?? '0').minus(tip) : null;
     const back = tendered ? tendered.minus(amount) : null;
     if (back) change = (change ?? new Decimal(0)).plus(back);
     const { rows } = await tx.query<{ id: string }>(
@@ -196,6 +210,11 @@ export async function recordPayments(
     );
     const paymentId = rows[0]?.id ?? '';
     paymentIds.push(paymentId);
+    if (tip.gt(0))
+      await tx.query('INSERT INTO cl.tips (payment_id, amount) VALUES ($1, $2)', [
+        paymentId,
+        money.format(tip),
+      ]);
     await writeAudit(tx, whoOf(auth, ctx), {
       action: 'payment.take',
       entityType: 'invoice',
@@ -205,6 +224,7 @@ export async function recordPayments(
         method: input.method,
         provider: input.provider ?? null,
         amount: money.format(amount),
+        ...(tip.gt(0) ? { tip: money.format(tip) } : {}),
       },
     });
   }

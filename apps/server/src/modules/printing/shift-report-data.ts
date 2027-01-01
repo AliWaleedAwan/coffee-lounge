@@ -28,12 +28,15 @@ export async function shiftReportData(db: Queryable, shiftId: string): Promise<S
     jazzcash: string;
     easypaisa: string;
     bank: string;
+    cash_tips: string;
+    other_tips: string;
   }>(
     `SELECT t.name AS till, u.display_name AS cashier, s.status, s.opened_at, s.closed_at,
             cb.display_name AS closed_by, s.counted_cash::text, s.expected_cash::text, s.variance::text,
             s.variance_reason, ab.display_name AS approved_by,
             f.opening_float::text, f.cash_sales::text, f.cash_refunds::text, f.paid_in::text, f.paid_out::text,
-            f.card::text, f.jazzcash::text, f.easypaisa::text, f.bank::text
+            f.card::text, f.jazzcash::text, f.easypaisa::text, f.bank::text,
+            f.cash_tips::text, f.other_tips::text
        FROM cl.cash_shifts s JOIN cl.cash_shift_figures f ON f.shift_id = s.id
        JOIN cl.tills t ON t.id = s.till_id JOIN cl.users u ON u.id = s.cashier_user_id
        LEFT JOIN cl.users cb ON cb.id = s.closed_by LEFT JOIN cl.users ab ON ab.id = s.approved_by
@@ -76,6 +79,7 @@ export async function shiftReportData(db: Queryable, shiftId: string): Promise<S
       { label: 'Easypaisa', amount: s.easypaisa },
       { label: 'Bank transfer', amount: s.bank },
     ],
+    tips: { cash: s.cash_tips, other: s.other_tips },
     movements,
   };
 }

@@ -12,11 +12,16 @@ let manager: Client;
 let otherManagerId = '';
 let waiterId = '';
 
-async function call(client: Client, method: 'POST' | 'PUT', path: string, payload: object) {
+async function call(
+  client: Client,
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  payload?: object,
+) {
   const res = await client.call({
     method,
     url: `/api/staff/v1${path}`,
-    payload,
+    ...(payload ? { payload } : {}),
     ...(method === 'POST' ? { headers: { 'idempotency-key': randomUUID() } } : {}),
   });
   return { status: res.statusCode, body: res.body ? res.json<Record<string, unknown>>() : {} };
@@ -56,6 +61,35 @@ describe('what a manager may do with other users', () => {
     expect((await call(manager, 'POST', '/users', newUser('ml-new-own', ['owner']))).status).toBe(
       403,
     );
+  });
+
+  it('never sees the owner: not in the list, the roles, or by their number', async () => {
+    const names = async (client: Client) =>
+      ((await call(client, 'GET', '/users')).body['items'] as { username: string }[]).map(
+        (u) => u.username,
+      );
+    expect(await names(owner)).toContain(OWNER.username);
+    expect(await names(manager)).not.toContain(OWNER.username);
+    expect(await names(manager)).toContain('ml-waiter');
+    const roles = async (client: Client) =>
+      JSON.stringify((await call(client, 'GET', '/access/catalog')).body['roles']);
+    expect(await roles(owner)).toContain('"owner"');
+    expect(await roles(manager)).not.toContain('"owner"');
+    for (const path of ['effective-permissions', 'permission-overrides'])
+      expect((await call(manager, 'GET', `/users/${fx.ownerId}/${path}`)).status).toBe(404);
+    expect(
+      (await call(manager, 'POST', `/users/${fx.ownerId}/status`, { status: 'disabled' })).status,
+    ).toBe(404);
+  });
+
+  it('gives a waiter another staff role, never manager or owner', async () => {
+    for (const role of ['manager', 'owner'])
+      expect(
+        (await call(manager, 'PUT', `/users/${waiterId}/roles`, { roles: [role] })).status,
+      ).toBe(403);
+    expect(
+      (await call(manager, 'PUT', `/users/${otherManagerId}/roles`, { roles: ['waiter'] })).status,
+    ).toBe(403);
   });
 
   it('disables a waiter, never another manager; the owner can', async () => {

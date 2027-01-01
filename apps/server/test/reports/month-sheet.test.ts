@@ -18,6 +18,7 @@ import {
   columnName,
   columnNumber,
   dateSerial,
+  readRows,
   serialDate,
   sheetXml,
   type Cell,
@@ -221,6 +222,99 @@ describe('the file the shop kept by hand', () => {
     expect(read(back, SALE, '2026-12-01')).toMatchObject({ Bakery: '100', Sale: '125' });
     expect(read(back, SALE, '2026-12-31')).toMatchObject({ Pakistani: '60', Profit: '50' });
     expect(table?.totals[table.headings.indexOf('Sale')]).toBe('435');
+  });
+
+  it('gets every category the file always has, also in a sheet started without any', () => {
+    const book = Book.create();
+    writeDays(book, PURCHASE, '2026-12', [day('2026-12-01', {})]);
+    expect(readMonth(book, PURCHASE, '2026-12')?.headings).toEqual(['Total']);
+    const always = ['Dairy', 'Meat', 'Mixed'];
+    const today = day('2026-12-02', { Meat: '70' });
+    writeDays(book, PURCHASE, '2026-12', [today], always);
+    writeDays(book, PURCHASE, '2026-12', [today], always); // once, not again
+    const table = readMonth(reopened(book), PURCHASE, '2026-12');
+    expect(table?.headings).toEqual([...always, 'Total']);
+    expect(table?.totals).toEqual(['0', '70', '0', '70']);
+  });
+
+  it('adds the missing categories to the shop’s own sheet, not those under another name', () => {
+    const book = oldFile();
+    const always = ['Bakery Items', 'Wraps', 'Hot Coffee'];
+    writeDays(book, SALE, '2026-12', [day('2026-12-31', { Wraps: '60' })], always);
+    const back = reopened(book);
+    expect(readMonth(back, SALE, '2026-12')?.headings.slice(0, 6)).toEqual([
+      'Bakery',
+      'Dessert',
+      'Beef Steak',
+      "Warp's",
+      'Guest Bill',
+      'Hot Coffee',
+    ]);
+    expect(read(back, SALE, '2026-12-31')).toMatchObject({ "Warp's": '60', Sale: '60' });
+    expect(read(back, SALE, '2026-12-01')).toMatchObject({ Bakery: '100', Sale: '125' });
+  });
+
+  it('keeps notes beside and below the table, and the look of single cells, with a new column', () => {
+    const book = oldFile();
+    const sheet = book.sheets().find((s) => s.name === 'DEC 26');
+    if (!sheet) throw new Error('no sheet');
+    const red = book.style({ fill: 'FF0000' });
+    const note = (at: string, text: string) =>
+      `<c r="${at}" t="inlineStr"><is><t>${text}</t></is></c>`;
+    book.setXml(
+      sheet,
+      book
+        .xml(sheet)
+        .replace(
+          /(<row r="5"[^>]*>.*?)<\/row>/,
+          (_, row: string) => `${row}${note('M5', 'beside')}</row>`,
+        )
+        .replace(
+          /(<row r="35"[^>]*>.*?)<\/row>/,
+          (_, row: string) => `${row}${note('D35', 'signed too')}</row>`,
+        )
+        .replace(/<c r="B3" s="\d+"/, `<c r="B3" s="${String(red)}"`)
+        .replace('</sheetData>', `<row r="37">${note('A37', 'below')}</row></sheetData>`),
+    );
+    writeDays(book, SALE, '2026-12', [day('2026-12-31', {})], ['Tea']);
+    const back = reopened(book);
+    const after = back.sheets().find((s) => s.name === 'DEC 26');
+    if (!after) throw new Error('no sheet');
+    const rows = readRows(back, back.xml(after));
+    const at = (r: number, c: number) => rows.get(r)?.cells.get(c);
+    expect(at(2, 7)?.value).toBe('Tea');
+    expect(at(5, 14)?.value).toBe('beside'); // one column on, as the table grew by one
+    expect(at(35, 1)?.value).toBe('Signed: ____');
+    expect(at(35, 4)?.value).toBe('signed too');
+    expect(at(37, 1)?.value).toBe('below');
+    expect(at(3, 2)?.style).toBe(red);
+  });
+
+  it('gives two categories with nearly the same name a column each, and the same name one', () => {
+    const always = ['Burger', 'Burgers', 'Tea', 'tea', '☕', '🍕'];
+    const fresh = Book.create();
+    writeDays(fresh, SALE, '2026-12', [day('2026-12-01', { tea: '5' })], always);
+    expect(readMonth(fresh, SALE, '2026-12')?.headings.slice(0, 5)).toEqual([
+      'Burger',
+      'Burgers',
+      'Tea',
+      '☕',
+      '🍕',
+    ]);
+    // A sheet that had them together: the day is split, and not counted twice.
+    const book = Book.create();
+    const first = day('2026-12-01', { Burger: '11' });
+    writeDays(book, SALE, '2026-12', [day('2026-12-02', { Burgers: '1' })]);
+    writeDays(book, SALE, '2026-12', [first]);
+    expect(read(book, SALE, '2026-12-01')).toMatchObject({ Burgers: '11' });
+    const again = { ...first, before: first.now };
+    writeDays(book, SALE, '2026-12', [again], ['Burger', 'Burgers']);
+    expect(read(book, SALE, '2026-12-01')).toEqual({
+      Burger: '11',
+      Sale: '11',
+      'Total sale': '11',
+      Profit: '11',
+    });
   });
 
   it('gives January the look and columns of December, empty', () => {

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, ApiError, messageOf } from '../../api/client.ts';
 import { Field } from '../../components/Field.tsx';
-import { withLocation } from '../../components/Locations.tsx';
+import { typeName, withLocation } from '../../components/Locations.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { rupees } from '../../order/cart.ts';
 import type { Round } from '../../order/RoundList.tsx';
@@ -87,7 +87,7 @@ function PendingRound({ round, now }: { round: Pending; now: number }) {
     onSettled: () => client.invalidateQueries({ queryKey: ['approvals'] }),
   });
   const where = withLocation(
-    round.session.tableName ?? (round.session.orderType === 'takeaway' ? 'Takeaway' : 'Delivery'),
+    round.session.tableName ?? typeName(round.session.orderType),
     round.session.location,
   );
   const headingId = `round-${round.id}`;

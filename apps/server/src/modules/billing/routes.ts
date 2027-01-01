@@ -47,6 +47,8 @@ const payment = z
     provider: z.enum(TRANSFER_PROVIDERS).optional(),
     reference: z.string().trim().min(1).max(32).optional(),
     confirmed: z.boolean().optional(),
+    /** For the staff, on top of the bill and by the same method. */
+    tip: amount.optional(),
   })
   .strict();
 

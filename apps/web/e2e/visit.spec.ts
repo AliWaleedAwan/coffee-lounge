@@ -5,7 +5,14 @@
  * Named to run last: it adds a menu and a table.
  */
 import { devices, expect, test, type Page } from '@playwright/test';
-import { expectAccessible, logIn, registerDevice, shop, staffAcceptFirst } from './support.ts';
+import {
+  expectAccessible,
+  fromAnotherDevice,
+  logIn,
+  registerDevice,
+  shop,
+  staffAcceptFirst,
+} from './support.ts';
 
 const SHOTS = process.env['E2E_SCREENSHOT_DIR'];
 
@@ -59,7 +66,7 @@ test('J1: scan, cappuccino large with oat milk, send, follow, ask for the bill',
   };
 
   const started = Date.now();
-  await guest.goto(qr.items[0]?.url ?? ''); // the camera opens the link
+  await guest.goto(fromAnotherDevice(qr.items[0]?.url ?? '')); // the camera opens the link
   await expectAccessible(guest, 'guest landing');
   await tap('View menu');
   // Many categories: the tab row scrolls, the page never scrolls sideways on a phone.

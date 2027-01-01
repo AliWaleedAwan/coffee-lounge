@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router';
+import { newId } from '../api/new-id.ts';
 import { applyBranding } from '../branding/brand.ts';
 import { invalidateAll, invalidateForHint } from '../live/invalidate.ts';
 import { LiveClient } from '../live/live-client.ts';
@@ -307,7 +308,7 @@ function OrderPage() {
   const newVisit = !visit.data || visit.data.session.readOnly;
   const send = useMutation({
     mutationFn: () => {
-      const key = memo.get<string | null>(PENDING_KEY, null) ?? crypto.randomUUID();
+      const key = memo.get<string | null>(PENDING_KEY, null) ?? newId();
       memo.set(PENDING_KEY, key);
       return guestApi('/rounds', {
         method: 'POST',
@@ -335,13 +336,13 @@ function OrderPage() {
       guestApi(`/rounds/${round.id}/withdraw`, {
         method: 'POST',
         body: {},
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: newId(),
       }),
     onSettled: () => client.invalidateQueries({ queryKey: ['guest', 'visit'] }),
   });
   const bill = useMutation({
     mutationFn: () => {
-      const key = memo.get<string | null>(BILL_KEY, null) ?? crypto.randomUUID();
+      const key = memo.get<string | null>(BILL_KEY, null) ?? newId();
       memo.set(BILL_KEY, key);
       return guestApi('/session/bill-request', { method: 'POST', body: {}, idempotencyKey: key });
     },

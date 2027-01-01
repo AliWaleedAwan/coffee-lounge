@@ -508,7 +508,9 @@ export async function deliveryBoard(db: Queryable) {
        FROM cl.delivery_orders d JOIN cl.dining_sessions s ON s.id = d.session_id
        JOIN cl.invoices i ON i.session_id = s.id
        LEFT JOIN cl.staff_profiles r ON r.id = d.rider_id
-      WHERE d.status IN ('pending_dispatch','out_for_delivery','failed')
+      WHERE d.status IN ('out_for_delivery','failed')
+         -- Completed at the till and never given to a rider here: it leaves the board by itself.
+         OR (d.status = 'pending_dispatch' AND i.status <> 'settled')
          OR d.updated_at > now() - interval '12 hours'
       ORDER BY d.created_at, d.id`,
   );

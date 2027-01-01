@@ -47,7 +47,10 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
     { config: { permission: 'orders.create' } },
     async (request, reply) => {
       const sessionId = idParam(request);
-      const body = parseInput(z.object({ lines: linesSchema }).strict(), request.body);
+      const body = parseInput(
+        z.object({ lines: linesSchema, printSlips: z.boolean().optional() }).strict(),
+        request.body,
+      );
       const auth = authOf(request);
       const ctx = commandContext(request, now());
       return handleCommand(
@@ -70,6 +73,7 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
               source: auth.device.kind === 'reception' ? 'reception' : 'waiter',
             },
             lines: body.lines,
+            printSlips: body.printSlips,
           });
           return { status: 201, body: round };
         },

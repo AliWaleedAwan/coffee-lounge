@@ -34,7 +34,7 @@ export function noticeFor(hint: LiveHint): Omit<Notice, 'id' | 'at' | 'read' | '
     case 'round.placed':
       return {
         kind: 'order',
-        text: 'New order from a waiter',
+        text: 'New order',
         link: session ? `/sessions/${session}` : '/floor',
       };
     case 'ticket.ready':

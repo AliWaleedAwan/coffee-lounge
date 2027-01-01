@@ -27,6 +27,7 @@ export interface StaffIdentityOptions {
   secureCookies: boolean;
   guestBaseUrl?: string | undefined;
   customerPort?: number | undefined;
+  staffPort?: number | undefined;
 }
 
 /**

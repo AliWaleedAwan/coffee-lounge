@@ -136,6 +136,16 @@ export async function purchases(
   return rows;
 }
 
+/** Every stock category in use; "Mixed", last, holds the items that have none. */
+export async function stockCategories(db: Queryable): Promise<string[]> {
+  const { rows } = await db.query<{ name: string }>(
+    `SELECT COALESCE(NULLIF(btrim(category), ''), 'Mixed') AS name FROM cl.inventory_items
+      WHERE archived_at IS NULL AND is_active GROUP BY 1
+      ORDER BY COALESCE(NULLIF(btrim(category), ''), 'Mixed') = 'Mixed', 1`,
+  );
+  return rows.map((r) => r.name);
+}
+
 /** What was bought, by business date, by stock category or by item, from posted receipts. */
 export async function purchasesBy(
   db: Queryable,
@@ -171,10 +181,17 @@ export async function purchasesBy(
        JOIN cl.purchase_receipt_lines l ON l.receipt_id = r.id
        JOIN cl.inventory_items i ON i.id = l.item_id
       WHERE r.status = 'posted' AND r.business_date BETWEEN $1::date AND $2::date
-        AND ($3::text IS NULL OR lower(i.category) = lower($3)) AND ($4::bigint IS NULL OR i.id = $4)
-        AND ($5::bigint IS NULL OR r.supplier_id = $5)
+        AND ($3::text IS NULL OR lower(COALESCE(NULLIF(btrim(i.category), ''), 'Mixed')) = lower($3))
+        AND ($4::bigint IS NULL OR i.id = $4) AND ($5::bigint IS NULL OR r.supplier_id = $5)
       GROUP BY ${pieces.group} ORDER BY ${pieces.order}`,
     [f.from, f.to, f.stockCategory ?? null, f.inventoryItemId ?? null, f.supplierId ?? null],
   );
-  return rows;
+  if (by !== 'category' || f.inventoryItemId || f.supplierId) return rows;
+  // Every category is listed, also one nothing was bought of in the period.
+  const wanted = f.stockCategory?.toLowerCase();
+  const listed = new Set(rows.map((r) => r['category']));
+  const others = (await stockCategories(db)).filter(
+    (name) => !listed.has(name) && (!wanted || name.toLowerCase() === wanted),
+  );
+  return [...rows, ...others.map((category) => ({ category, receipts: 0, cost: '0' }))];
 }

@@ -71,6 +71,8 @@ export interface ReceiptData {
   discounts: { label: string; amount: string }[];
   rounding: string;
   total: string;
+  /** What the customer gave for the staff, on top of the total. */
+  tip?: string | null | undefined;
   payments: { label: string; amount: string }[];
   change: string | null;
   /** The rider's copy (ORDER_STATE_MACHINE.md D1): who takes it where, and what to collect. */
@@ -203,6 +205,7 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
     .bold(true)
     .line(twoCols('TOTAL', `Rs ${amount(r.total)}`, w))
     .bold(false);
+  if (r.tip) doc.line(twoCols('Tip', amount(r.tip), w));
   for (const p of r.payments) doc.line(twoCols(p.label, amount(p.amount), w));
   if (r.change !== null) doc.line(twoCols('Change', amount(r.change), w));
   if (r.delivery?.collect)
@@ -332,6 +335,8 @@ export interface ShiftReportData {
   status: 'closed' | 'approved';
   card: string;
   transfers: { label: string; amount: string }[];
+  /** The staff's money, apart from sales; printed when there is any. */
+  tips: { cash: string; other: string };
   movements: { kind: 'paid_in' | 'paid_out'; amount: string; reason: string }[];
 }
 
@@ -353,6 +358,7 @@ export function renderShiftReport(r: ShiftReportData, o: PrintOptions): Buffer {
   doc.line(rule(w));
   doc.line(twoCols('Opening float', amount(r.openingFloat), w));
   doc.line(twoCols('Cash sales', amount(r.cashSales), w));
+  if (Number(r.tips.cash) !== 0) doc.line(twoCols('Cash tips (staff)', amount(r.tips.cash), w));
   doc.line(twoCols('Cash refunds', minus(r.cashRefunds), w));
   doc.line(twoCols('Paid in', amount(r.paidIn), w));
   doc.line(twoCols('Paid out', minus(r.paidOut), w));
@@ -377,6 +383,8 @@ export function renderShiftReport(r: ShiftReportData, o: PrintOptions): Buffer {
   doc.line('Not in the till (check against the slips):');
   doc.line(twoCols('Card', amount(r.card), w));
   for (const t of r.transfers) doc.line(twoCols(t.label, amount(t.amount), w));
+  if (Number(r.tips.other) !== 0)
+    doc.line(twoCols('Tips by card or transfer', amount(r.tips.other), w));
   if (r.movements.length > 0) {
     doc.line(rule(w));
     for (const m of r.movements) {
@@ -410,6 +418,8 @@ export interface DayEndPrintData {
   };
   byOrderType: { label: string; orders: number; net_sales: string }[];
   payments: { method: string; collected: string }[];
+  /** The staff's money, apart from sales (absent in day-ends made before tips). */
+  tips?: string | undefined;
   openBills: { count: number; value: string };
   cod: { rider: string; amount: string }[];
   shifts: { till: string; cashier: string; status: string; variance: string | null }[];
@@ -441,6 +451,8 @@ export function renderDayEnd(r: DayEndPrintData, o: PrintOptions): Buffer {
   doc.line(rule(w));
   doc.line('Collected by method:');
   for (const p of r.payments) doc.line(twoCols(`  ${p.method}`, amount(p.collected), w));
+  if (r.tips && Number(r.tips) !== 0)
+    doc.line(twoCols('Tips for the staff (not sales)', amount(r.tips), w));
   doc.line(rule(w));
   doc.line(twoCols(`Open bills (${String(r.openBills.count)})`, amount(r.openBills.value), w));
   for (const c of r.cod) doc.line(twoCols(`  COD with ${c.rider}`, amount(c.amount), w));

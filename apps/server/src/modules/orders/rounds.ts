@@ -187,7 +187,13 @@ export interface SubmittedRound {
 export async function submitRound(
   tx: Tx,
   ctx: CommandContext,
-  input: { session: SessionRow; submitter: Submitter; lines: readonly LineInput[] },
+  input: {
+    session: SessionRow;
+    submitter: Submitter;
+    lines: readonly LineInput[];
+    /** false: paid at the till at once, so only the bill prints. */
+    printSlips?: boolean | undefined;
+  },
 ): Promise<SubmittedRound> {
   const { session, submitter } = input;
   sessionGuard(session);
@@ -289,7 +295,7 @@ export async function submitRound(
   await orderEvent(tx, ctx, { roundId, type: 'round_submitted', actor });
   if (accepted) {
     await orderEvent(tx, ctx, { roundId, type: 'round_accepted', actor });
-    await ticketsForRound(tx, roundId, session.id); // K1, numbered last
+    await ticketsForRound(tx, roundId, session.id, input.printSlips ?? true); // K1, numbered last
   }
   await writeAudit(
     tx,

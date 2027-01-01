@@ -69,8 +69,9 @@ The ledger records **money movements** with a link to their source. Every row ha
 | Business event | Ledger entry | Direction | Channel |
 |---|---|---|---|
 | Payment received | `sale_receipt` | in | cash / card / transfer (+ provider) |
+| Tip with a payment (D-28) | `tip` | in | the payment's |
 | Refund paid | `refund` | out | method used |
-| Payment method correction | `reversal` of the original + new `sale_receipt` | out / in | both |
+| Payment method correction | `reversal` of the original + new `sale_receipt`; the same for its tip (`tip`) | out / in | both |
 | Purchase receipt paid at receipt | `purchase_payment` | out | channel chosen |
 | Expense recorded | `expense` | out | `paid_via` |
 | Expense voided | `reversal` | in | same |
@@ -85,6 +86,7 @@ Ledger entries are never edited. Owners "edit" by posting a reversal and a new e
 ```text
 Expected cash = opening float
               + cash payments received in this shift (incl. COD handed over)
+              + cash tips (the staff's money, in the drawer until paid out)
               − cash refunds paid in this shift
               + paid-in − paid-out
 Variance      = counted cash − expected cash
@@ -126,7 +128,7 @@ Card and transfer totals are shown for checking against the HBL terminal settlem
 
 ## 7. Day-end report (content)
 
-Business date · gross sales, discounts (promotions / manual / comps), refunds, net sales, cash rounding · orders, AOV, by order type · payment mix (cash, card, each transfer provider) · open bills still unsettled (count and value) · outstanding COD by rider · cash shifts with variances · voids and waste (count, cost) · top 10 items · COGS coverage and gross margin (if permitted) · alerts open at day end (stock, backups).
+Business date · gross sales, discounts (promotions / manual / comps), refunds, net sales, cash rounding · orders, AOV, by order type · payment mix (cash, card, each transfer provider) · tips for the staff, apart from sales · open bills still unsettled (count and value) · outstanding COD by rider · cash shifts with variances · voids and waste (count, cost) · top 10 items · COGS coverage and gross margin (if permitted) · alerts open at day end (stock, backups).
 
 ## 8. Exports and scheduled e-mails (PROVISIONAL D-20)
 
@@ -144,7 +146,8 @@ Four Excel files kept in folders of the shop PC (`reports.sale_folder`, `reports
 - **Update today** writes the row of the current **business day**, and any day since the last update that was not finished. Only those days are read from the database. A finished day is written again only when one of its purchase receipts was reversed later.
 - **Sale:** a column holds gross sales at menu price; Sale = their sum; Discount = promotions, manual discounts, comps **and refunds** of the day; Total sale = net sales as in "Sales by day"; Purchase = the day's posted receipts; Profit = Total sale − Purchase (cash view of the day, not the gross profit of §3). Expenses are not included.
 - **Purchase:** posted receipts by stock category (none: "Mixed") or stock item.
-- A new category or item gets a new column before the totals. Columns added by hand are kept, and so is a figure typed by hand where the app has nothing for that day.
+- The category files have a column for **every** category in use, sold or bought or not, also in a sheet that was started without them; they are added at the next Update today. Notes beside and below the table stay. Two categories with nearly the same name get a column each; a heading of the shop's own with nearly the same name is used. A new category or item gets a new column before the totals. Columns added by hand are kept, and so is a figure typed by hand where the app has nothing for that day.
+- The reports Sales by category and Purchases by category list every category in use too, with zeros where nothing was sold or bought. Purchases narrowed to an item or supplier, and sales narrowed to an item, list only what was found.
 - Written days are kept in `cl.report_month_days`, so a lost or moved file is filled again.
 
 ## 9. Open points for review R4

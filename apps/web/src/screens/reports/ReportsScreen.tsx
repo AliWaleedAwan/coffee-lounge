@@ -880,6 +880,8 @@ interface DayEndView {
       refunded: string;
       collected: string;
     }[];
+    /** Absent in day-ends made before tips were recorded. */
+    tips?: string;
     openBills: { count: number; value: string };
     cod: { rider: string; deliveries: number; amount: string }[];
     shifts: {
@@ -1017,7 +1019,12 @@ function DayEndPanel() {
             />
             <Figures
               label="Collected by method"
-              rows={d.payments.map((p): [string, string] => [p.method, money(p.collected)])}
+              rows={[
+                ...d.payments.map((p): [string, string] => [p.method, money(p.collected)]),
+                ...(Number(d.tips ?? 0) > 0
+                  ? [['Tips for the staff (not sales)', money(d.tips ?? '0')] as [string, string]]
+                  : []),
+              ]}
             />
             <Figures
               label="Still open when the day ended"

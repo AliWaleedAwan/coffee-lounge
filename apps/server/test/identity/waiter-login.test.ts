@@ -107,8 +107,9 @@ describe('waiter sign-in by name', () => {
     expect((await call(manager, 'PUT', `/users/${ids.extra}/pin`, { pin: '4826' })).status).toBe(
       403,
     );
+    // The owner does not exist for a manager (owner's request, Jan 2027).
     expect((await call(manager, 'PUT', `/users/${fx.ownerId}/pin`, { pin: '4826' })).status).toBe(
-      403,
+      404,
     );
   });
 

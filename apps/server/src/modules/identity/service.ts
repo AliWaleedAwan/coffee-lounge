@@ -958,7 +958,11 @@ export interface UserSummary {
   hasPin: boolean;
 }
 
-export async function listUsers(db: Queryable): Promise<UserSummary[]> {
+/** Everyone; for anyone but an owner, without the owners (owner's request, Jan 2027). */
+export async function listUsers(
+  db: Queryable,
+  auth: Pick<AuthContext, 'user'>,
+): Promise<UserSummary[]> {
   const { rows } = await db.query<UserSummary>(
     `SELECT u.id::text, u.username, u.display_name AS "displayName", u.is_owner AS "isOwner", u.status,
             COALESCE(array_agg(r.key ORDER BY r.key) FILTER (WHERE r.key IS NOT NULL), '{}') AS roles,
@@ -966,7 +970,9 @@ export async function listUsers(db: Queryable): Promise<UserSummary[]> {
        FROM cl.users u
        LEFT JOIN cl.user_roles ur ON ur.user_id = u.id
        LEFT JOIN cl.roles r ON r.id = ur.role_id
+      WHERE $1 OR NOT u.is_owner
       GROUP BY u.id ORDER BY u.status, u.display_name`,
+    [auth.user.isOwner],
   );
   return rows;
 }
@@ -978,12 +984,22 @@ export async function listUsers(db: Queryable): Promise<UserSummary[]> {
  */
 export const STAFF_ROLES = ['waiter', 'cashier', 'inventory_clerk', 'kitchen'] as const;
 
+/** For anyone but an owner, an owner does not exist: not in a list, and not by guessing the id. */
+export async function requireVisible(
+  db: Queryable,
+  auth: Pick<AuthContext, 'user'>,
+  userId: string,
+): Promise<void> {
+  if (auth.user.isOwner) return;
+  const { rows } = await db.query('SELECT 1 FROM cl.users WHERE id = $1 AND is_owner', [userId]);
+  if (rows.length > 0) throw new AppError('NOT_FOUND', 'No such user');
+}
+
 async function requireStaffBelow(tx: Tx, auth: AuthContext, userId: string): Promise<void> {
   if (auth.user.isOwner) return;
+  await requireVisible(tx, auth, userId);
   const { rows } = await tx.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM (
-       SELECT 1 FROM cl.users WHERE id = $1 AND is_owner
-       UNION ALL
        SELECT 1 FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
         WHERE ur.user_id = $1 AND r.key <> ALL($2::text[])) x`,
     [userId, STAFF_ROLES],
@@ -1063,6 +1079,7 @@ export async function setUserStatus(
 ): Promise<void> {
   try {
     await withTransaction(pool, async (tx) => {
+      await requireStaffBelow(tx, auth, userId);
       const { rows } = await tx.query<{ is_owner: boolean; before: string }>(
         `UPDATE cl.users u SET status = $2 FROM (SELECT status AS before FROM cl.users WHERE id = $1) old
           WHERE u.id = $1 RETURNING u.is_owner, old.before`,
@@ -1070,9 +1087,6 @@ export async function setUserStatus(
       );
       const row = rows[0];
       if (!row) throw new AppError('NOT_FOUND', 'No such user');
-      if (row.is_owner && !auth.user.isOwner)
-        throw new AppError('FORBIDDEN', 'Only an owner can change an owner');
-      await requireStaffBelow(tx, auth, userId);
       if (status === 'disabled') {
         await tx.query(
           `UPDATE cl.auth_sessions SET revoked_at = now(), revoke_reason = 'user_disabled'
@@ -1206,14 +1220,21 @@ export interface AccessCatalog {
   }[];
 }
 
-/** The permission catalogue and every role's grants and grant policies (RBAC.md §2). */
-export async function accessCatalog(db: Queryable): Promise<AccessCatalog> {
+/**
+ * The permission catalogue and every role's grants and grant policies (RBAC.md §2). The owner's
+ * role is only there for an owner.
+ */
+export async function accessCatalog(
+  db: Queryable,
+  auth: Pick<AuthContext, 'user'>,
+): Promise<AccessCatalog> {
   const { rows: permissions } = await db.query<AccessCatalog['permissions'][number]>(
     `SELECT key, module, description, scope_kind AS "scopeKind", is_protected AS "isProtected"
        FROM cl.permissions ORDER BY module, key`,
   );
   const { rows: roles } = await db.query<{ id: string; key: string; name: string }>(
-    'SELECT id::text, key, name FROM cl.roles ORDER BY roles.id',
+    `SELECT id::text, key, name FROM cl.roles WHERE $1 OR key <> 'owner' ORDER BY roles.id`,
+    [auth.user.isOwner],
   );
   const { rows: grants } = await db.query<{
     role_id: string;
@@ -1261,7 +1282,10 @@ export async function listOverrides(
   return rows;
 }
 
-/** A user's roles (roles.manage, owner-only). The owner role is the owner flag too (AT-39). */
+/**
+ * A user's roles (roles.manage). The owner role is the owner flag too (AT-39). Someone else with
+ * the permission stays below themselves: staff only, and staff roles only.
+ */
 export async function setUserRoles(
   pool: pg.Pool,
   auth: AuthContext,
@@ -1277,6 +1301,9 @@ export async function setUserRoles(
       );
       const user = users[0];
       if (!user) throw new AppError('NOT_FOUND', 'No such user');
+      await requireStaffBelow(tx, auth, input.userId);
+      if (!auth.user.isOwner && roles.some((r) => !(STAFF_ROLES as readonly string[]).includes(r)))
+        throw new AppError('FORBIDDEN', 'Only the owner gives this role');
       const { rows: before } = await tx.query<{ key: string }>(
         `SELECT r.key FROM cl.user_roles ur JOIN cl.roles r ON r.id = ur.role_id
           WHERE ur.user_id = $1 ORDER BY r.key`,
@@ -1413,8 +1440,7 @@ export async function setUserPin(
   await withTransaction(pool, async (tx) => {
     const user = await lockUser(tx, { id: input.userId });
     if (!user) throw new AppError('NOT_FOUND', 'No such user');
-    if (user.is_owner && !auth.user.isOwner)
-      throw new AppError('FORBIDDEN', 'Only an owner can reset an owner');
+    await requireVisible(tx, auth, input.userId);
     await requireNoExtraPower(tx, auth, input.userId);
     await tx.query(
       `UPDATE cl.users SET pin_hash = $2, failed_attempts = 0, locked_until = NULL, updated_at = now()
@@ -1461,9 +1487,7 @@ export async function resetCredentials(
     );
     const user = rows[0];
     if (!user) throw new AppError('NOT_FOUND', 'No such user');
-    if (user.is_owner && !auth.user.isOwner) {
-      throw new AppError('FORBIDDEN', 'Only an owner can reset an owner');
-    }
+    await requireVisible(tx, auth, input.userId);
     await requireNoExtraPower(tx, auth, input.userId);
     await tx.query(
       `UPDATE cl.users SET password_hash = $2, pin_hash = COALESCE($3, pin_hash), must_change_password = true,

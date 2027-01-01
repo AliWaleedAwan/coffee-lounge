@@ -19,9 +19,57 @@ export function HardwareScreen() {
   return (
     <>
       <h1>Hardware</h1>
+      <WhereSlipsPrint />
       <Printers />
       <ScannerTest />
     </>
+  );
+}
+
+/** The cashier's question "where do the slips print?", answered from the printers set below. */
+function WhereSlipsPrint() {
+  const printers = useManagedPrinters();
+  if (!printers.data) return null;
+  const on = printers.data.items.filter((p) => p.isActive);
+  const nameOf = (id: string | null) => on.find((p) => p.id === id)?.name ?? null;
+  const till = nameOf(printers.data.tills.find((t) => nameOf(t.printerId))?.printerId ?? null);
+  const station = nameOf(
+    printers.data.stations.find((s) => nameOf(s.printerId))?.printerId ?? null,
+  );
+  const none = 'Nothing prints: no printer is set';
+  const rows: [string, string, string][] = [
+    ['Kitchen slip', 'When an order is sent to the kitchen', station ?? till ?? none],
+    ['Customer slip', 'With the kitchen slip, for the order', till ?? station ?? none],
+    [
+      'Bill',
+      'When an order is completed: the bill only',
+      till ?? 'Nothing prints: choose the receipt printer',
+    ],
+    ['Cancelled items', 'Never', 'No slip; the kitchen screen shows it'],
+  ];
+  return (
+    <section className="card stack" aria-labelledby="where-slips">
+      <h2 id="where-slips">Where each slip prints</h2>
+      <table className="data">
+        <thead>
+          <tr>
+            <th scope="col">Slip</th>
+            <th scope="col">When</th>
+            <th scope="col">Printer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([slip, when, where]) => (
+            <tr key={slip}>
+              <td>{slip}</td>
+              <td>{when}</td>
+              <td>{where}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">Change the printers below.</p>
+    </section>
   );
 }
 

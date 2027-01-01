@@ -8,6 +8,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { newId } from '../api/new-id.ts';
 import { api, ApiError, messageOf } from '../api/client.ts';
 import { useWritesAllowed } from '../connection/ConnectionBanner.tsx';
 import { ScanToSell } from '../screens/session/ScanToSell.tsx';
@@ -45,7 +46,7 @@ export function OrderPad({
   const key = useRef<string | null>(null);
   const send = useMutation({
     mutationFn: async () => {
-      key.current ??= crypto.randomUUID();
+      key.current ??= newId();
       const idempotencyKey = key.current;
       const id = sessionId ?? (await openSession?.());
       if (!id) throw new Error('No table is open for this order');

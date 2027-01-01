@@ -79,13 +79,13 @@ for (const s of staff) {
   );
 }
 const codes: string[] = [];
-for (let i = 1; i <= 35; i++) {
+for (let i = 1; i <= 36; i++) {
   const { code } = await createRegistrationCode(
     pool,
     { actor: { kind: 'system' }, userId: ownerId },
     {
       deviceName: `E2E device ${String(i)}`,
-      kind: [1, 3, 34].includes(i) ? 'reception' : 'waiter',
+      kind: [1, 3, 34, 36].includes(i) ? 'reception' : 'waiter',
       ownership: 'shop',
     },
     facts,

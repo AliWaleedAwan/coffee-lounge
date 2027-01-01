@@ -16,7 +16,7 @@ test('owner builds the menu, changes a price and schedules a promotion', async (
   await expect(page.getByRole('heading', { name: 'Menu', exact: true })).toBeVisible();
   await expect(page.getByText('The menu is empty.')).toBeVisible();
 
-  await page.getByLabel('Category name').fill('Coffee');
+  await page.getByLabel('New category').fill('Coffee');
   await page.getByRole('button', { name: 'Add category' }).click();
   await expect(page.getByRole('heading', { name: 'Coffee' })).toBeVisible();
 
