@@ -524,7 +524,7 @@ CREATE TABLE cl.staff_profiles (                               -- (M) riders: no
 
 CREATE TABLE cl.dining_sessions (                              -- (M) one per visit/order, all order types
   id                    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  session_no            text NOT NULL UNIQUE,                 -- 'S-20261019-0031'
+  session_no            text NOT NULL UNIQUE,                 -- '8060001', from cl.order_numbers
   order_type            text NOT NULL CHECK (order_type IN ('dine_in','takeaway','delivery')),
   table_id              bigint REFERENCES cl.dining_tables,
   entry_point_id        bigint REFERENCES cl.qr_entry_points,
@@ -1288,6 +1288,7 @@ Transaction contents for submit, accept (with the D-07 scope check), Picked up, 
 | 26 Oct 2026 | — | No migration in step 4.8. **Lock order (§14):** activating a recipe locks its ingredients' `inventory_items` rows for share, so an ingredient cannot be archived (which locks the item for update) while a recipe using it goes live; adding a modifier rule does the same for its ingredients | The archive check and the activation check could otherwise both pass at once |
 | 1 Nov 2026 | 0032 | The owner may give any permission: triggers `role_permissions_check` and `user_permission_overrides_check` removed, overriding RBAC.md's ✕ and 🔒; policy rows stay as advice, and the service lets only an owner grant those. `assets.categories` extended. `cl.demo_state` and `cl.wipe_demo_data()` (docs/phase-8/DEMO.md). |
 | 31 Dec 2026 | 0045 | New `report_month_days (file, business_date, amounts jsonb, is_final, written_at)`, one row per day written in a day-wise Excel file; settings `reports.sale_folder` and `reports.purchase_folder` | Owner's request: a click reads only unfinished days, and a lost file is filled again (FINANCE_REPORTING.md §8.1). A copy of figures, not their source |
+| 1 Jan 2027 | 0046 | New sequence `order_numbers` (order numbers: one count, no date). `order_rounds`: an accepted guest round may have no `decided_by`. `qr_entry_points.kind` adds `self_order`; `print_jobs.document_type` adds `order_slip` (the customer's slip, `document_id` = the round's id). Settings `orders.next_number`, `orders.guest_approval`, `printing.slip_style` | Owner's requests: order without a login, two slips for each order, numbers without a date. Earlier orders keep the numbers they have |
 
 ## 16. Open points for review R1
 
@@ -1295,4 +1296,4 @@ Transaction contents for submit, accept (with the D-07 scope check), Picked up, 
 2. Modifier price deltas are **≥ 0**. Is a negative modifier ever needed (e.g., "no milk −Rs 50")?
 3. `tax_total` is constrained to 0. Enabling tax in future requires a deliberate migration (by design, DEC-13).
 4. Refunds require **approver ≠ requester** (D-13). If the owner is the only person with refund rights, the owner cannot refund alone; a cashier must request it and the owner approves. Confirm, or allow owner self-approval with a mandatory reason.
-5. Session numbering `S-YYYYMMDD-NNNN`, round `R-MMDD-NNN`, ticket `K-MMDD-NNN`, invoice `INV-YYYY-NNNNNN`, refund `RF-YYYY-NNNNN`, receipt `GRN-YYYY-NNNNN`. Confirm or supply a preferred format.
+5. Order, round and ticket numbers: decided Jan 2027, one running count without a date (0046). Invoice `INV-YYYY-NNNNNN`, refund `RF-YYYY-NNNNN`, receipt `GRN-YYYY-NNNNN`. Confirm or supply a preferred format.

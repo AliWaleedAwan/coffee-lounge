@@ -181,7 +181,6 @@ interface Look {
   rowAttributes: Record<'title' | 'head' | 'day' | 'total' | 'sign', string>;
   widths: { date: number; column: number; tail: number };
   signature: string;
-  view: string;
   page: string;
 }
 
@@ -237,7 +236,6 @@ function freshLook(book: Book, m: MonthBook): Look {
     signature: sale
       ? 'IC/JCO Coffee Lounge: ____________'
       : 'IC/JCO Coffee Lounge: ____________.                                OIC Coffee Lounge:____________',
-    view: '',
     page:
       '<printOptions horizontalCentered="1"/>' +
       '<pageMargins left="0.17" right="0.17" top="0.31" bottom="0.28" header="0.3" footer="0.3"/>' +
@@ -287,7 +285,6 @@ function lookOf(book: Book, sheet: Sheet, l: Layout, m: MonthBook): Look {
       tail: widths.get(l.tail) ?? fresh.widths.tail,
     },
     signature: l.rows.get(l.totalRow + 1)?.cells.get(1)?.value ?? fresh.signature,
-    view: /<sheetView\s[^>]*view="pageBreakPreview"/.test(xml) ? 'view="pageBreakPreview"' : '',
     // Without the link to the printer's own settings, which belong to the other sheet.
     page:
       [
@@ -372,7 +369,6 @@ function draw(
       ...(last > half + 1 ? [`${at(half + 1, 1)}:${at(last, 1)}`] : []),
       `${at(1, SIGN_ROW)}:${at(last, SIGN_ROW)}`,
     ],
-    view: look.view,
     page: look.page,
   });
 }

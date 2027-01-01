@@ -483,11 +483,11 @@ describe('waiter assignments and own-table scope (D-07)', () => {
     expect((await floorTable(t.id))?.session).toBeNull();
   });
 
-  it('numbers sessions S-YYYYMMDD-NNNN and needs an Idempotency-Key to open one', async () => {
+  it('numbers orders with one running count and needs an Idempotency-Key to open one', async () => {
     const t = await newTable();
     expect((await staff(owner, 'POST', `/tables/${t.id}/sessions`, {})).status).toBe(400);
     const s = await openByStaff(t.id);
-    expect(s.sessionNo).toMatch(/^\d{8}$/);
+    expect(s.sessionNo).toMatch(/^\d{7}$/);
     expect(
       (await staff(owner, 'POST', `/tables/${t.id}/sessions`, {}, randomUUID())).body['code'],
     ).toBe('TABLE_OCCUPIED');

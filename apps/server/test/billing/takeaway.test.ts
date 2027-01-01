@@ -20,6 +20,7 @@ import { withTransaction } from '../../src/platform/db/tx.ts';
 import { race, raceRuns, repeatRace, tally } from '../support/concurrency.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 
 let fx: IdentityFixture;
 let owner: Client;
@@ -139,6 +140,7 @@ async function roundState(roundId: string) {
 
 beforeAll(async () => {
   fx = await identityFixture({ sessionRole: 'cl_app' });
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   await fx.addUser('ta-cash', ['cashier']);
   cashier = await fx.loggedIn('ta-cash');

@@ -38,6 +38,8 @@ Guest token reset: `sessions.reset_guests` revokes all live tokens of the sessio
 | R6 | pending_approval → expired | Timer: unpaid counter-QR takeaway after 30 min (D-40) | system | Session is takeaway via counter QR; status still pending | Session → cancelled (S8 rules) |
 | T2 | timer | Pending > 3 min (D-36) | system | Status still pending | `escalated_at` set; highlighted to managers + cashiers; cashier scope widens to this round |
 
+**Since Jan 2027 (owner):** while the setting `orders.guest_approval` is off, as it is at first, a guest's order (table QR, counter QR or the shop's `/self-order` screen) takes R2 instead of R1: accepted at once with every guard and effect of R3, `decided_by` empty. R1, R3–R6 and T2 apply to guests' orders while it is on.
+
 **Acceptance scope (D-07), evaluated inside the R3/R4 transaction:**
 
 | Actor role | May accept/reject |

@@ -79,7 +79,7 @@ for (const s of staff) {
   );
 }
 const codes: string[] = [];
-for (let i = 1; i <= 34; i++) {
+for (let i = 1; i <= 35; i++) {
   const { code } = await createRegistrationCode(
     pool,
     { actor: { kind: 'system' }, userId: ownerId },
@@ -92,6 +92,12 @@ for (let i = 1; i <= 34; i++) {
   );
   codes.push(code);
 }
+
+// Most screens are tested with staff accepting guests' orders; the tests of the shop's normal
+// way (straight to the kitchen) switch it off for themselves.
+await db.client.query(
+  `UPDATE cl.system_settings SET value = 'true' WHERE key = 'orders.guest_approval'`,
+);
 
 const readiness = new Readiness();
 await runStartupChecks({

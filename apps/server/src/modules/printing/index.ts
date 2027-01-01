@@ -1,19 +1,18 @@
 /** Public interface of the printing module (other modules import only from here). */
 export {
   renderDayEnd,
-  renderKitchenTicket,
   renderReceipt,
   renderShiftReport,
   renderTestPage,
   shopTime,
   type DayEndPrintData,
-  type KitchenTicketData,
   type PrintOptions,
   type ReceiptData,
   type ShiftReportData,
 } from './documents.ts';
 export {
   dispatchPrinter,
+  orderPrinters,
   requestPrint,
   stationPrinter,
   sweepPrinters,

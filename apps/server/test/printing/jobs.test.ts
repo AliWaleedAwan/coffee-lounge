@@ -32,6 +32,7 @@ let owner: Client;
 let sim: PrinterSimulator;
 let printerId = '';
 let variantId = '';
+let tillPrinterId = '';
 /** Jobs of the current test only. */
 let since = '0';
 const unused: Transport = { send: () => Promise.reject(new Error('not used')) };
@@ -71,6 +72,9 @@ async function jobs() {
   return rows;
 }
 
+const useTillPrinter = (id: string | null) =>
+  fx.pool.query('UPDATE cl.tills SET receipt_printer_id = $1', [id]);
+
 let tableNo = 0;
 async function acceptedRound(): Promise<{ ticketNo: string; ticketId: string }> {
   tableNo += 1;
@@ -109,6 +113,18 @@ beforeAll(async () => {
   expect((await staff('PUT', `/stations/${rows[0]?.id ?? ''}/printer`, { printerId })).status).toBe(
     204,
   );
+  // The customer's slips go to the till's printer (switched off here), so each test below sees
+  // the kitchen's queue alone; the letters are the printer's own, so what printed can be read.
+  await fx.pool.query(
+    `UPDATE cl.system_settings SET value = '"text"' WHERE key = 'printing.slip_style'`,
+  );
+  const t = await staff('POST', '/printers', {
+    name: 'Till printer',
+    connection: 'tcp',
+    address: '127.0.0.1:9',
+  });
+  tillPrinterId = String(t.body['id']);
+  await useTillPrinter(tillPrinterId);
   const cat = await staff('POST', '/menu/categories', { name: 'Print tests' });
   const item = await staff('POST', '/menu/items', {
     categoryId: cat.body['id'],
@@ -145,11 +161,51 @@ describe('kitchen tickets print on acceptance', () => {
     expect(sim.jobs).toHaveLength(1);
     const text = sim.jobs[0]?.decoded().text ?? '';
     expect(text).toContain(ticketNo);
-    expect(text).toContain('2 x Flat white (Regular)');
-    expect(text).toContain('** NOTE: extra hot **');
+    expect(text).toContain('For Kitchen Only');
+    expect(text).toMatch(/^Flat white +2$/m);
+    expect(text).toContain('Note: extra hot');
     expect(text).not.toMatch(/\bRs\b|\d\.\d{2}\b/);
     expect(await dispatch()).toBe(0); // nothing printed twice
     expect(sim.jobs).toHaveLength(1);
+  });
+});
+
+describe('two slips for every order (owner, Jan 2027)', () => {
+  const customerSlips = async () =>
+    (
+      await fx.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM cl.print_jobs WHERE document_type = 'order_slip' AND printer_id = $1`,
+        [tillPrinterId],
+      )
+    ).rows[0]?.n ?? 0;
+
+  it('one printer prints both, the kitchen slip first; the customer slip has no price', async () => {
+    await useTillPrinter(null);
+    try {
+      const { ticketNo } = await acceptedRound();
+      expect((await jobs()).map((j) => j.document_type)).toEqual(['kitchen_ticket', 'order_slip']);
+      expect(await dispatch()).toBe(2);
+      const [kitchen = '', customer = ''] = sim.jobs.map((j) => j.decoded().text);
+      expect(kitchen).toContain('For Kitchen Only');
+      expect(customer).toContain('For Customer Only');
+      // Each slip is cut off by itself, with white paper under its last line.
+      for (const j of sim.jobs.filter((x) => x.bytes.length > 6))
+        expect([...j.bytes.subarray(-7)]).toEqual([0x1b, 0x4a, 80, 0x1d, 0x56, 66, 3]);
+      for (const text of [kitchen, customer]) {
+        expect(text).toContain(`Order No: ${ticketNo}`);
+        expect(text).toMatch(/^Flat white +2$/m);
+        expect(text).not.toMatch(/\bRs\b|\d\.\d{2}\b/);
+      }
+    } finally {
+      await useTillPrinter(tillPrinterId);
+    }
+  });
+
+  it('with a printer at the till, the customer slip prints there', async () => {
+    const before = await customerSlips();
+    await acceptedRound();
+    expect((await jobs()).map((j) => j.document_type)).toEqual(['kitchen_ticket']);
+    expect(await customerSlips()).toBe(before + 1);
   });
 });
 
@@ -172,14 +228,14 @@ describe('one printer out of paper (AT-57, PRINTING_HARDWARE.md §6)', () => {
     }
     expect(sim.jobs.filter((j) => j.bytes.length > 6)).toHaveLength(0); // only status queries reached it
     const status = await staff('GET', '/printers/status');
-    expect(status.body['printers']).toEqual([
+    expect(status.body['printers']).toContainEqual(
       expect.objectContaining({
         id: printerId,
         state: 'needs_attention',
         openJobs: 2,
         lastError: 'Out of paper',
       }),
-    ]);
+    );
 
     sim.state.paper = 'ok';
     expect((await staff('POST', `/printers/${printerId}/retry-all`, {})).body).toEqual({
@@ -231,9 +287,9 @@ describe('a send that may or may not have printed (AT-28, AT-16)', () => {
     const next = await acceptedRound();
     expect(await dispatch()).toBe(1);
     expect((await jobs()).map((j) => j.status)).toEqual(['uncertain', 'sent']);
-    expect(sim.jobs.map((j) => j.decoded().text).filter((t) => t.includes('KITCHEN'))).toHaveLength(
-      1,
-    );
+    expect(
+      sim.jobs.map((j) => j.decoded().text).filter((t) => t.includes('For Kitchen Only')),
+    ).toHaveLength(1);
     expect(sim.jobs.at(-1)?.decoded().text).toContain(next.ticketNo);
     const jobId = (await jobs())[0]?.id ?? '';
     expect(

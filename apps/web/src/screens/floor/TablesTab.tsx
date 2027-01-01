@@ -74,6 +74,19 @@ export function TablesTab() {
       </p>
       <NewTable />
       {items.length > 0 ? <PrintCodes tables={items} onMade={setSheet} /> : null}
+      {tables.data?.selfOrderUrl ? (
+        <section className="card stack" aria-labelledby="self-order">
+          <h2 id="self-order">Self-order screen</h2>
+          <p>
+            On a tablet or PC on the shop’s Wi-Fi, open{' '}
+            <a href={tables.data.selfOrderUrl} target="_blank" rel="noreferrer">
+              {tables.data.selfOrderUrl}
+            </a>{' '}
+            and leave it open. Anyone can order there without a login: they choose where they sit
+            and the items, and both slips print.
+          </p>
+        </section>
+      ) : null}
     </>
   );
 }

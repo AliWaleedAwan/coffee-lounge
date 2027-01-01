@@ -52,11 +52,12 @@ export async function sessionChanged(
   });
 }
 
-async function nextSessionNo(tx: Tx, businessDate: string): Promise<string> {
-  const n = await tx.nextNumber('session', businessDate);
-  // DDMM + the day's order (12120023): what the old till printed (owner's request, Dec 2026).
-  const [, month = '', day = ''] = businessDate.split('-');
-  return `${day}${month}${n.padStart(4, '0')}`;
+/** One running count for ever, without a date (owner's request, Jan 2027; 0046). */
+async function nextSessionNo(tx: Tx): Promise<string> {
+  const { rows } = await tx.query<{ n: string }>(`SELECT nextval('cl.order_numbers')::text AS n`);
+  const n = rows[0]?.n;
+  if (n === undefined) throw new Error('no order number');
+  return n;
 }
 
 /** The table, locked; refuses archived tables and, for QR guests, unavailable ones. */
@@ -113,7 +114,7 @@ async function insertSession(
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id::text, session_no, order_type, table_id::text, status, guest_count, opened_at`,
     [
-      await nextSessionNo(tx, businessDate),
+      await nextSessionNo(tx),
       input.tableId === null ? (input.orderType ?? 'takeaway') : 'dine_in',
       input.tableId,
       input.entryPointId ?? null,
@@ -533,7 +534,7 @@ export function sessionView(r: SessionRow & { table_code?: string | null; guests
 
 export interface EntryPoint {
   id: string;
-  kind: 'table' | 'counter_takeaway';
+  kind: 'table' | 'counter_takeaway' | 'self_order';
   tableId: string | null;
 }
 
@@ -578,14 +579,15 @@ export async function joinIfActive(
 export async function openOrJoinFromQr(
   tx: Tx,
   entry: EntryPoint,
-  options: { customerName?: string | undefined } = {},
+  options: { customerName?: string | undefined; customerPhone?: string | undefined } = {},
 ): Promise<{ session: SessionRow; token: string; tokenId: string; opened: boolean }> {
-  if (entry.kind === 'counter_takeaway' || entry.tableId === null) {
+  if (entry.tableId === null) {
     const session = await insertSession(tx, {
       tableId: null,
       via: 'qr',
       entryPointId: entry.id,
       customerName: options.customerName,
+      customerPhone: options.customerPhone,
     });
     const { token, tokenId } = await issueGuestToken(tx, session.id, entry.id);
     await sessionChanged(tx, session);
@@ -599,6 +601,25 @@ export async function openOrJoinFromQr(
   const { token, tokenId } = await issueGuestToken(tx, session.id, entry.id);
   await sessionChanged(tx, session);
   return { session, token, tokenId, opened: !existing };
+}
+
+/**
+ * Where the orders of the shop's own order screen come in. Made on its first order; nobody can
+ * scan it: its token is thrown away.
+ */
+export async function selfOrderEntry(tx: Tx): Promise<EntryPoint> {
+  const { rows } = await tx.query<{ id: string }>(
+    `SELECT id::text FROM cl.qr_entry_points WHERE kind = 'self_order' AND is_active ORDER BY qr_entry_points.id LIMIT 1`,
+  );
+  let id = rows[0]?.id;
+  if (id === undefined) {
+    const { rows: made } = await tx.query<{ id: string }>(
+      `INSERT INTO cl.qr_entry_points (kind, label, token_hash) VALUES ('self_order', 'Self order', $1) RETURNING id::text`,
+      [newToken().hash],
+    );
+    id = made[0]?.id ?? '';
+  }
+  return { id, kind: 'self_order', tableId: null };
 }
 
 export interface GuestContext {

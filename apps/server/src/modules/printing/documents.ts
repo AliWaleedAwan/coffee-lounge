@@ -1,12 +1,21 @@
 /**
- * Printed documents (PRINTING_HARDWARE.md §4): the kitchen ticket, the customer receipt,
+ * Printed documents (PRINTING_HARDWARE.md §4): the customer receipt,
  * the cash shift report, the day-end summary and a test page, each rendered to ESC/POS for a given line width (48 on 80 mm paper).
+ * The slips of an order, for the kitchen and for the customer, are in `slips.ts`.
  *
- * The kitchen ticket is rendered from `KitchenTicketData`, which has no field for a
- * price, a payment or a guest's details: such things cannot reach the kitchen (AT-99,
- * AT-83). Golden files in test/printing/golden pin every layout (AT-83, AT-84).
+ * Golden files in test/printing/golden pin every layout (AT-83, AT-84).
  */
-import { amount, columns, EscPos, rule, toPrintable, twoCols, wrap, type Align } from './escpos.ts';
+import {
+  amount,
+  columns,
+  EscPos,
+  rule,
+  toPrintable,
+  twoCols,
+  wrap,
+  type Align,
+  trimRows,
+} from './escpos.ts';
 
 export interface PrintOptions {
   width: number;
@@ -41,86 +50,6 @@ function reprintBanner(doc: EscPos, copyNo: number): void {
     .line(`*** REPRINT #${String(copyNo)} ***`)
     .bold(false)
     .align('left');
-}
-
-// ---------------------------------------------------------------- kitchen ticket
-
-export interface KitchenTicketData {
-  ticketNo: string;
-  kind: 'new' | 'supplement' | 'correction' | 'void';
-  /** The ticket a correction or void replaces. */
-  supersedes: string | null;
-  /** The table ("Patio"), or the visit number for takeaway and delivery: never a guest's name. */
-  where: string;
-  orderType: 'dine_in' | 'takeaway' | 'delivery';
-  roundNo: number;
-  at: Date;
-  acceptedBy: string | null;
-  lines: {
-    qty: number;
-    item: string;
-    variant: string;
-    modifiers: string[];
-    notes: string | null;
-  }[];
-}
-
-const ORDER_TYPE: Record<KitchenTicketData['orderType'], string> = {
-  dine_in: 'DINE-IN',
-  takeaway: 'TAKEAWAY',
-  delivery: 'DELIVERY',
-};
-
-export function renderKitchenTicket(t: KitchenTicketData, o: PrintOptions): Buffer {
-  const w = o.width;
-  const doc = new EscPos();
-  reprintBanner(doc, o.copyNo);
-  const changes = t.kind === 'correction' || t.kind === 'void';
-  if (changes) {
-    doc
-      .align('center')
-      .bold(true)
-      .size({ width: true, height: true })
-      .line(t.kind === 'void' ? 'VOID' : 'CORRECTION');
-    doc.size({}).bold(false).align('left');
-  }
-  doc.line(rule(w, '='));
-  doc
-    .bold(true)
-    .line(twoCols('KITCHEN', t.ticketNo, w))
-    .bold(false);
-  const place =
-    t.orderType === 'dine_in'
-      ? `${t.where.toUpperCase()} · DINE-IN`
-      : `${ORDER_TYPE[t.orderType]} · ${t.where}`;
-  const round = `ROUND ${String(t.roundNo)}${t.kind === 'supplement' ? ' · ADD-ON' : ''}`;
-  for (const text of columns(place, round, w)) doc.line(text);
-  for (const text of columns(
-    shopTime(t.at, o.timeZone),
-    t.acceptedBy ? `Accepted: ${t.acceptedBy}` : '',
-    w,
-  ))
-    doc.line(text);
-  if (changes && t.supersedes) doc.line(`Replaces ${t.supersedes}`);
-  doc.line(rule(w));
-  for (const l of t.lines) {
-    doc.bold(true);
-    for (const text of wrap(
-      `${changes ? 'CANCEL ' : ''}${String(l.qty)} x ${l.item} (${l.variant})`,
-      w,
-      '    ',
-    ))
-      doc.line(text);
-    doc.bold(false);
-    for (const m of l.modifiers)
-      for (const text of wrap(`+ ${m}`, w - 4, '  ')) doc.line(`    ${text}`);
-    if (l.notes)
-      for (const text of wrap(`** NOTE: ${l.notes} **`, w - 4, '   ')) doc.line(`    ${text}`);
-  }
-  doc.line(rule(w));
-  if (!changes) doc.line('Collect & tap "Picked up"');
-  doc.line(rule(w, '='));
-  return doc.cut(o.canCut).bytes();
 }
 
 // ---------------------------------------------------------------- receipt (printed from step 3.7)
@@ -213,11 +142,13 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
   const layout = r.layout;
   reprintBanner(doc, o.copyNo);
   if (layout?.logo) {
-    doc.align('center').raster({
-      width: layout.logo.width,
-      height: layout.logo.height,
-      data: Buffer.from(layout.logo.data, 'base64'),
-    });
+    doc.align('center').raster(
+      trimRows({
+        width: layout.logo.width,
+        height: layout.logo.height,
+        data: Buffer.from(layout.logo.data, 'base64'),
+      }),
+    );
   }
   const nameSize = layout?.shopNameSize ?? 'wide';
   doc.align('center').bold(true).size(SIZE[nameSize]);

@@ -67,7 +67,7 @@ Counter app (Electron) ────┘ :8443  │      │                      
 | Waiter | Floor | Takes orders, accepts guest orders, edits and closes tables |
 | Kitchen | Pickup | Sees tickets; presses Start, Ready, Picked up |
 | Inventory clerk | Inventory | Receives goods, counts, records waste, expenses |
-| Guest | The QR page | Sees the menu, orders, follows the order, asks for the bill; no login |
+| Guest | The QR page, or the order screen in the shop | Sees the menu, orders, follows the order, asks for the bill; no login |
 
 **Permissions.** Each role has a set of permissions, all listed in [RBAC.md](RBAC.md). The Users
 screen shows them as twelve plain switches ("Take orders", "Give discounts" …); the single
@@ -83,15 +83,20 @@ assigned to a waiter, other waiters cannot accept its guest orders, cancel its i
 ## 4. An order from start to end
 
 1. **Where it comes from**
-   - *Guest:* scans the table's QR code, chooses, sends. The order waits under **Approvals**
+   - *Guest:* scans the table's QR code, chooses, sends. The order goes straight to the
+     kitchen. With **Settings → Staff accept guests' orders first** on, it waits under **Approvals**
      until a waiter, cashier or manager accepts it.
+   - *Order screen:* a tablet or PC in the shop keeps `/self-order` open. Anyone gives a name,
+     a mobile number and a location there, then chooses items, without a login. The address is under **Floor → Tables & QR codes**. The order
+     is kept as a takeaway with a location, and the till takes the payment.
    - *Waiter:* **Floor → Take order** at a free table. The table opens by itself when the order is
      sent. For an occupied table: **Orders**.
    - *Cashier:* on the till, for takeaway or for an open table.
    - Orders entered by staff need no approval.
 2. **Location.** The order carries the table's location (Family Hall, Gazebo One …). It can be
    changed while ordering or later.
-3. **Kitchen.** A ticket is printed and shows under **Pickup**. **Start** makes the order
+3. **Kitchen.** Two slips print, one for the kitchen and one for the customer, both without prices.
+   The order shows under **Pickup**. **Start** makes the order
    "Preparing" and **Ready** makes it "Ready", on every device at once.
 4. **Stock.** Accepting an order reserves the ingredients of its recipes; picking it up uses them.
    If stock is short, nothing is saved and the screen says what is short.
@@ -148,13 +153,16 @@ The addresses are set in `app/App.tsx`; the menu and who sees each entry in `nav
 
 ### Guest
 
+The order screen in the shop (`/self-order`) is `guest/SelfOrder.tsx`.
+
 The whole guest page is `guest/GuestApp.tsx` (its requests are in `guest/api.ts`). The menu list,
 the item window and the cart are shared with the waiters: `order/Composer.tsx`.
 
 ### Printed paper
 
-`apps/server/src/modules/printing/documents.ts` lays out the kitchen ticket, receipt, refund slip,
-cash shift report and day-end summary. `receipt-data.ts` decides what goes on a receipt:
+`apps/server/src/modules/printing/documents.ts` lays out the receipt, refund slip,
+cash shift report and day-end summary. `slips.ts` lays out the two order slips, and `glyphs.ts` draws
+them with the PC's fonts so that they look like the old till's. `receipt-data.ts` decides what goes on a receipt:
 
 - shop name, address and phone (from Settings), order details, and the cashier;
 - the customer's name, phone and location, when known;
@@ -170,7 +178,7 @@ Changed on **Settings**, stored in the table `cl.system_settings`, defined in
 | Group | Setting |
 | --- | --- |
 | Shop | Name, address, phone and colour; time zone; when the business day starts; guest ordering hours; AM/PM or 24-hour time |
-| Orders | How long a price is held; when a waiting order is escalated; when an unpaid counter-QR order cancels; pickup alert; "picked up means served" |
+| Orders | The next order number; whether staff accept guests' orders first; letters on the slips; how long a price is held; when a waiting order is escalated; when an unpaid counter-QR order cancels; pickup alert; "picked up means served" |
 | Tables | **Locations**, one per line; show menu photos; alert for tables open too long |
 | Billing | Rounding of bills; refund reasons |
 | Stock | When a count difference needs approval |
@@ -267,6 +275,7 @@ change the database, add the next number.
 | 0043 | Photo switch; the shop's own locations |
 | 0044 | The shop's locations also where the list had been changed |
 | 0045 | Day-wise Excel files: their folders and the rows written |
+| 0046 | Order numbers without a date; the order screen; the customer's slip |
 
 Money is stored as exact decimals, never as floating-point numbers. Use `Decimal` and `money` from
 `@cl/shared`. Every table is explained in [DATABASE.md](DATABASE.md).

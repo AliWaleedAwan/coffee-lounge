@@ -363,7 +363,7 @@ export async function cancelUnits(
     reason: input.reason,
     ...(wasteValue ? { data: { wasteValue: wasteValue.toFixed(4) } } : {}),
   });
-  const ticketId = await correctionTicket(tx, line.id, input.qty, ctx.now);
+  const ticketId = await correctionTicket(tx, line.id, input.qty);
   await settleTickets(tx, [line.round_id]);
   await resolveUncollected(tx, [line], auth.user.id);
   await writeAudit(

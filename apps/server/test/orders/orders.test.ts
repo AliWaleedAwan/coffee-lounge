@@ -22,6 +22,7 @@ import { withTransaction, type Tx } from '../../src/platform/db/tx.ts';
 import { race, raceRuns, repeatRace, tally } from '../support/concurrency.ts';
 import { urlFor } from '../support/db.ts';
 import { identityFixture, OWNER, type Client, type IdentityFixture } from '../support/identity.ts';
+import { staffAcceptGuestOrders } from '../support/orders.ts';
 
 const T0 = new Date('2026-10-21T13:00:00+05:00');
 let clock = T0;
@@ -178,6 +179,7 @@ const ownerAuth = () => ({
 
 beforeAll(async () => {
   fx = await identityFixture({ sessionRole: 'cl_app', now: () => clock });
+  await staffAcceptGuestOrders(fx.pool);
   owner = await fx.loggedIn(OWNER.username, OWNER.password);
   const cat = await staff(owner, 'POST', '/menu/categories', { name: 'Drinks' }, null);
   const categoryId = String(cat.body['id']);
@@ -254,7 +256,7 @@ describe('guest rounds (R1)', () => {
     const { table, phone } = await seatedPhone();
     const before = await balanceOf(menu.beans);
     const round = await guestRound(phone, [line(menu.flatWhite, 2)]);
-    expect(round.roundRef).toMatch(/^R-\d{4}-\d{3}$/);
+    expect(round.roundRef).toMatch(/^\d{7}$/);
     expect(phone.cookies['cl_guest']).toBeDefined();
     const s = (await phone.session()).json<{
       rounds: { status: string; mine: boolean; quotedTotal: string }[];

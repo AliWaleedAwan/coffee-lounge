@@ -25,8 +25,9 @@ import { LiveClient } from '../live/live-client.ts';
 import { cartTotal, roundBody, rupees, type CartLine, type MenuCategory } from '../order/cart.ts';
 import { CartPanel, MenuPicker } from '../order/Composer.tsx';
 import { RoundList, type Round } from '../order/RoundList.tsx';
-import { GUEST_API, GuestError, guestApi, memo } from './api.ts';
+import { GUEST_API, GuestError, guestApi, memo, shortLines } from './api.ts';
 import { progressOf } from './progress.ts';
+import { SelfOrder } from './SelfOrder.tsx';
 
 interface Entry {
   branding?: { shopName: string; primary: string };
@@ -41,6 +42,8 @@ interface Entry {
   };
   locations?: string[];
   orderingOpen: boolean;
+  /** Staff accept each order before the kitchen gets it (a setting). */
+  staffApprove?: boolean;
   session: { sessionNo: string } | null;
 }
 
@@ -220,8 +223,12 @@ function Landing() {
         <h1>{place.entry.table?.name ?? place.entry.label}</h1>
         <p>
           {counter
-            ? 'Order from your phone, then pay at the counter. Your order goes to the kitchen once it is paid.'
-            : 'Order from your phone. A staff member confirms your order before it’s prepared.'}
+            ? place.staffApprove
+              ? 'Order from your phone, then pay at the counter. Your order goes to the kitchen once it is paid.'
+              : 'Order from your phone, then pay at the counter. Your order goes straight to the kitchen.'
+            : place.staffApprove
+              ? 'Order from your phone. A staff member confirms your order before it’s prepared.'
+              : 'Order from your phone. Your order goes straight to the kitchen.'}
         </p>
         {place.orderingOpen ? null : (
           <p className="banner banner-warning">{closedMessage(place)}</p>
@@ -462,11 +469,16 @@ function OrderPage() {
             sendLabel={counter ? 'Send, then pay at the counter' : 'Send order'}
             disabled={!place.orderingOpen}
             error={send.isError ? send.error.message : null}
+            flagged={shortLines(send.error)}
             note={
               <p className="muted">
-                {counter
-                  ? 'Pay at the counter: your order goes to the kitchen once it is paid.'
-                  : 'A staff member confirms your order before it’s made. If an item has just run out, they’ll tell you here.'}
+                {place.staffApprove
+                  ? counter
+                    ? 'Pay at the counter: your order goes to the kitchen once it is paid.'
+                    : 'A staff member confirms your order before it’s made. If an item has just run out, they’ll tell you here.'
+                  : counter
+                    ? 'Your order goes straight to the kitchen. Pay at the counter.'
+                    : 'Your order goes straight to the kitchen.'}
               </p>
             }
           />
@@ -548,6 +560,15 @@ function Status({
           </p>
         </div>
       ) : null}
+      {counter && !s.invoiceNo && latest?.status === 'accepted' ? (
+        <div className="card stack guest-pay" role="status">
+          <h2>Please pay at the counter</h2>
+          <p>
+            Show this at the counter: <strong>order {s.sessionNo}</strong> ·{' '}
+            {rupees(visit.acceptedTotal)}
+          </p>
+        </div>
+      ) : null}
       {s.invoiceNo ? (
         <div role="status" className="banner banner-success">
           Paid · {s.invoiceNo}
@@ -619,6 +640,7 @@ export function GuestRoutes() {
     <Routes>
       <Route path="/t/:token" element={<Landing />} />
       <Route path="/order" element={<OrderPage />} />
+      <Route path="/self-order" element={<SelfOrder />} />
       <Route
         path="*"
         element={

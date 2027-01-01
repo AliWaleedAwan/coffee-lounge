@@ -266,3 +266,27 @@ describe('small rules', () => {
       expect(folderProblem(bad, true), bad).not.toBeNull();
   });
 });
+
+describe('how a file opens', () => {
+  it('in the normal view, also where it was kept in Page Break Preview', () => {
+    const book = oldFile();
+    for (const s of book.sheets())
+      book.setXml(
+        s,
+        book
+          .xml(s)
+          .replace(
+            '<sheetView',
+            '<sheetView view="pageBreakPreview" zoomScale="60" zoomScaleNormal="90"',
+          ),
+      );
+    writeDays(book, SALE, '2026-12', [day('2026-12-14', { Bakery: '300' })]);
+    writeDays(book, SALE, '2027-01', [day('2027-01-01', { Bakery: '400' })]);
+    const after = reopened(book);
+    expect(after.sheets()).toHaveLength(3);
+    for (const s of after.sheets()) expect(after.xml(s)).not.toContain('pageBreakPreview');
+    const nov = after.sheets().find((s) => s.name.startsWith('NOV'));
+    expect(nov && after.xml(nov)).toContain('zoomScale="90"');
+    expect(read(after, SALE, '2026-12-01')['Bakery']).toBe('100');
+  });
+});

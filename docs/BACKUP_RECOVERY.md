@@ -38,7 +38,7 @@ The worker prunes old files only **after** the newer backup has been verified.
 
 | Check | When | Pass condition | On failure |
 |---|---|---|---|
-| WAL archiver status (`pg_stat_archiver`) | Every 5 min | No failures since last success | Red banner "Backups failing" |
+| WAL archiver status (`pg_stat_archiver`) | Every 5 min | No failures since last success | Problem on System health |
 | Dump readable (`pg_restore --list`) | After each dump | Lists all tables | Alert; retry dump |
 | **Test restore** of latest dump into scratch database `cl_restore_test` | Weekly (Sunday 05:00) | Restore succeeds and all integrity checks below pass | Alert to owner; keep previous verified dumps |
 | Off-site copy | Daily | Uploaded file size + checksum match | "Off-site copy pending" (not an error while offline) |
@@ -108,7 +108,7 @@ Last successful dump · last verified test restore · WAL archiver status and la
 - **Key pair:** `admin backup-keygen --out <owner USB>`, run by the installer at the first install with `-CaExportDir`: `coffee-lounge-backup-key.txt` (the private key, age X25519) goes only to the owner's USB key; `config\backup.pub` stays on the PC (P7-1). Any `age` tool opens a backup: `age -d -i coffee-lounge-backup-key.txt file.age > file`.
 - **WAL:** `archive_mode = on`, `archive_timeout = 300`, `archive_command` = `wal-archive.js` (in the program folder), run by PostgreSQL's own account: gzip, encrypt, write `B:\CoffeeLounge\wal\<segment>.gz.age` under a temporary name, flush, rename; a checksum file beside it; never overwrites (the same segment again is accepted, a different one refused). While the drive is missing it fails and PostgreSQL keeps the segment and retries (AT-80).
 - **Nightly dump:** the worker's `backup:dump` at 04:35, as the service login: `pg_dump -Fc` of the `cl` and `cl_meta` schemas, checked with `pg_restore --list`, encrypted in memory (no plain copy on any disk), written to `B:\CoffeeLounge\dumps\cl-<UTC time>.dump.age`, read back against its checksum; the attached bills copied once each, encrypted, to `B:\CoffeeLounge\files\`. `admin backup-now` makes one on request. Each run is a row in `cl.backup_runs`.
-- **Watching:** the health page shows the drive (and its free space), the last dump and its error, and WAL archiving; every signed-in device shows a red banner when the drive has been missing for 5 minutes, archiving fails, the last dump failed or none succeeded for 26 hours.
+- **Watching:** the health page shows the drive (and its free space), the last dump and its error, and WAL archiving; the problem is named there when the drive has been missing for 5 minutes, archiving fails, the last dump failed or none succeeded for 26 hours.
 - **Drive rights:** PostgreSQL's account (NETWORK SERVICE) and the worker must be able to write to `B:\`. An NTFS-formatted drive allows it by default (Authenticated Users: Modify); the visit checks it (step 7.7).
 
 ## 10. As built (Phase 7 step 7.2)

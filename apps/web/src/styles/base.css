@@ -2101,3 +2101,37 @@ kbd {
     flex: 0 0 auto;
   }
 }
+
+/* The shop's own order screen (Jan 2027): large buttons, the menu beside the order. */
+.guest.self-order .main {
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+.self-order-welcome {
+  max-width: 560px;
+  width: 100%;
+  margin: var(--space-6) auto;
+}
+.self-order-welcome h1 {
+  font-size: 2.25rem;
+  font-weight: 700;
+  text-align: center;
+}
+.self-order-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: 600;
+}
+.self-order-done {
+  max-width: 560px;
+  margin: var(--space-6) auto;
+  text-align: center;
+}
+.self-order-number {
+  font-size: 4rem;
+  font-weight: 600;
+  line-height: 1.1;
+}

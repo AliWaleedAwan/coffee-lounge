@@ -1,7 +1,8 @@
 /**
  * Delivery privacy (D-25; SECURITY.md §2.6; Phase 5 step 5.6). A finished delivery's
  * customer name, phone, e-mail, address, landmark and notes are removed once its business
- * date is older than `privacy.delivery_pii_retention_months`. The sale itself (session,
+ * date is older than `privacy.delivery_pii_retention_months`; so are the name and mobile number
+ * given on the order screen. The sale itself (session,
  * bill, payments, refunds, ledger, stock) stays as it was (AT-105). Run nightly; each run
  * leaves one audit line with how many were redacted, never the details themselves.
  */
@@ -34,12 +35,22 @@ export async function redactDeliveryDetails(
       ORDER BY s.id`,
     [olderThan],
   );
-  if (due.length === 0) return { redacted: 0, olderThan };
+  // The order screen asks everyone for a name and a mobile number (Jan 2027): kept as long.
+  const { rows: self } = await tx.query<{ id: string }>(
+    `SELECT s.id::text FROM cl.dining_sessions s JOIN cl.qr_entry_points e ON e.id = s.entry_point_id
+      WHERE e.kind = 'self_order' AND s.status IN ('settled', 'cancelled')
+        AND s.business_date < $1::date
+        AND (s.customer_name IS NOT NULL OR s.customer_phone IS NOT NULL)
+      ORDER BY s.id`,
+    [olderThan],
+  );
+  const redacted = due.length + self.length;
+  if (redacted === 0) return { redacted: 0, olderThan };
   // Lock order (DATABASE.md §14): sessions before deliveries.
   await tx.query(
     `UPDATE cl.dining_sessions SET customer_name = NULL, customer_phone = NULL, customer_email = NULL
       WHERE id = ANY($1::bigint[])`,
-    [due.map((r) => r.session_id)],
+    [[...due.map((r) => r.session_id), ...self.map((r) => r.id)]],
   );
   await tx.query(
     `UPDATE cl.delivery_orders SET address = NULL, landmark = NULL, notes = NULL, redacted_at = now()
@@ -52,8 +63,8 @@ export async function redactDeliveryDetails(
     {
       action: 'privacy.redact',
       entityType: 'delivery_order',
-      after: { redacted: due.length, olderThan, months },
+      after: { redacted, olderThan, months },
     },
   );
-  return { redacted: due.length, olderThan };
+  return { redacted, olderThan };
 }

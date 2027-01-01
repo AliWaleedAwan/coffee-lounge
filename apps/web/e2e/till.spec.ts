@@ -78,7 +78,7 @@ test('counter by keyboard: find, prepare, cash with change; then a split payment
   // Next customer: back to the search; arrow keys move through the matches.
   await page.getByRole('button', { name: 'Next customer' }).click();
   await expect(page.getByRole('combobox', { name: /Find a table/ })).toBeFocused();
-  await page.keyboard.type('b');
+  await page.keyboard.type('bal');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('option', { name: /Balcony/ })).toHaveAttribute(

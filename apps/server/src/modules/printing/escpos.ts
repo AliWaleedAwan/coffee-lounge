@@ -74,6 +74,15 @@ export interface RasterImage {
   data: Buffer;
 }
 
+const BAND_ROWS = 64;
+
+/**
+ * White paper under the last line: 10 mm at 8 dots to the millimetre. The shop's printer cuts
+ * right under what it printed last, through the last line at times (photo, 30 Dec 2026). The
+ * white at the top of a slip is the way from the print head to the knife; no command removes it.
+ */
+const FOOT_DOTS = 80;
+
 export class EscPos {
   private readonly out: number[] = [ESC, 0x40, ESC, 0x74, 0]; // initialise; code page 0 = CP437
   private readonly shown: PreviewLine[] = [];
@@ -116,6 +125,20 @@ export class EscPos {
     return this;
   }
 
+  /**
+   * A whole slip as a picture, sent in low bands: printers with little memory take those, and
+   * without a line feed between them no white gap shows.
+   */
+  picture(image: RasterImage): this {
+    const rowBytes = Math.ceil(image.width / 8);
+    for (let y = 0; y < image.height; y += BAND_ROWS) {
+      const rows = Math.min(BAND_ROWS, image.height - y);
+      this.out.push(GS, 0x76, 0x30, 0, rowBytes & 0xff, rowBytes >> 8, rows & 0xff, rows >> 8);
+      this.out.push(...image.data.subarray(y * rowBytes, (y + rows) * rowBytes));
+    }
+    return this;
+  }
+
   align(a: Align): this {
     this.out.push(ESC, 0x61, a === 'left' ? 0 : a === 'center' ? 1 : 2);
     this.state.align = a;
@@ -132,9 +155,12 @@ export class EscPos {
     return this;
   }
 
-  /** Feed past the cutter, then a partial cut (GS V 66 n). */
+  /**
+   * White under the last line (ESC J), on past the knife, then a partial cut (GS V 66 n): the
+   * slip hangs by a point and comes off with a light pull, so two in a row never print as one.
+   */
   cut(canCut: boolean): this {
-    if (canCut) this.out.push(GS, 0x56, 66, 3);
+    if (canCut) this.out.push(ESC, 0x4a, FOOT_DOTS, GS, 0x56, 66, 3);
     else this.feed(5);
     return this;
   }
@@ -142,6 +168,23 @@ export class EscPos {
   bytes(): Buffer {
     return Buffer.from(this.out);
   }
+}
+
+/** The picture without the white rows above and below it: they only cost paper. */
+export function trimRows(image: RasterImage): RasterImage {
+  const rowBytes = Math.ceil(image.width / 8);
+  const white = (y: number) =>
+    image.data.subarray(y * rowBytes, (y + 1) * rowBytes).every((b) => b === 0);
+  let top = 0;
+  let end = image.height;
+  while (top < end && white(top)) top += 1;
+  while (end > top && white(end - 1)) end -= 1;
+  if (top === end) return image;
+  return {
+    width: image.width,
+    height: end - top,
+    data: image.data.subarray(top * rowBytes, end * rowBytes),
+  };
 }
 
 // ---------------------------------------------------------------- layout helpers

@@ -201,14 +201,25 @@ export class Book {
     return { name, path };
   }
 
-  /** The file opens on this sheet, and on it alone (two selected sheets are edited together). */
+  /**
+   * The file opens on this sheet, and on it alone (two selected sheets are edited together).
+   * Every sheet opens in Excel's normal view: a file kept in Page Break Preview showed "Page 1"
+   * and blue lines over the figures (owner, Jan 2027). Printing is the same either way.
+   */
   show(sheet: Sheet): void {
     const all = this.sheets();
     for (const s of all) {
       const xml = this.xml(s);
       const view = /<sheetView(?=[\s>/])(?:[^>"]|"[^"]*")*>/.exec(xml)?.[0];
       if (!view) continue;
-      const bare = view.replace(/\stabSelected="[^"]*"/, '');
+      let bare = view.replace(/\stabSelected="[^"]*"/, '');
+      if (/\sview="pageBreakPreview"/.test(bare)) {
+        // The preview has a zoom of its own; go back to the one of the normal view.
+        const zoom = /\szoomScaleNormal="(\d+)"/.exec(bare)?.[1];
+        bare = bare
+          .replace(/\sview="pageBreakPreview"/, '')
+          .replace(/\szoomScale="\d+"/, zoom && zoom !== '0' ? ` zoomScale="${zoom}"` : '');
+      }
       const wanted =
         s.path === sheet.path ? bare.replace('<sheetView', '<sheetView tabSelected="1"') : bare;
       if (wanted !== view)
@@ -443,8 +454,6 @@ export interface SheetParts {
   /** Width of each column from A. */
   widths: readonly number[];
   merges?: readonly string[];
-  /** Attributes of the view, e.g. `view="pageBreakPreview"`. */
-  view?: string;
   /** Rows kept in sight while scrolling. */
   freezeRows?: number;
   /** Everything after the merged cells: margins and paper. */
@@ -464,7 +473,7 @@ export function sheetXml(s: SheetParts): string {
     .join('');
   return (
     `${DECLARATION}<worksheet xmlns="${MAIN}" xmlns:r="${REL}" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac">` +
-    `<sheetViews><sheetView${s.view ? ` ${s.view}` : ''} workbookViewId="0">${pane}</sheetView></sheetViews>` +
+    `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
     `<sheetFormatPr defaultRowHeight="14.25"/><cols>${cols}</cols>` +
     `<sheetData>${writeRows(s.rows)}</sheetData>` +
     (s.merges && s.merges.length > 0

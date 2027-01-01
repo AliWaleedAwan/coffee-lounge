@@ -15,7 +15,7 @@ import { authOf, factsOf } from '../identity/index.ts';
 import { detectQueues } from './detect.ts';
 import { DRAWER_PULSE } from './escpos.ts';
 import { defaultTransports, type Transport } from './transports.ts';
-import { printJobChanged, requestPrint, stationPrinter, wakePrinter } from './jobs.ts';
+import { printJobChanged, requestPrint, orderPrinters, wakePrinter } from './jobs.ts';
 
 const id = z.string().regex(/^\d{1,18}$/, 'must be a numeric id');
 const idParam = (request: FastifyRequest) => parseInput(z.object({ id }), request.params).id;
@@ -393,10 +393,12 @@ export async function printingRoutes(
       last_error: string | null;
       created_at: Date;
     }>(
-      `SELECT j.id::text, p.name AS printer, j.document_type, j.document_id::text, k.ticket_no AS label, j.copy_no,
+      `SELECT j.id::text, p.name AS printer, j.document_type, j.document_id::text,
+              COALESCE(k.ticket_no, 'Customer slip ' || r.round_ref) AS label, j.copy_no,
               j.status, j.attempts, j.last_error, j.created_at
          FROM cl.print_jobs j JOIN cl.printers p ON p.id = j.printer_id
          LEFT JOIN cl.kitchen_tickets k ON j.document_type = 'kitchen_ticket' AND k.id = j.document_id
+         LEFT JOIN cl.order_rounds r ON j.document_type = 'order_slip' AND r.id = j.document_id
         WHERE j.status IN ('queued','sending','retrying','needs_attention','uncertain')
         ORDER BY j.id`,
     );
@@ -524,7 +526,7 @@ export async function printingRoutes(
         );
         const stationId = rows[0]?.station_id;
         if (stationId === undefined) throw new AppError('NOT_FOUND', 'Ticket not found');
-        const printerId = await stationPrinter(tx, stationId);
+        const { kitchen: printerId } = await orderPrinters(tx, stationId);
         if (printerId === null)
           throw new AppError(
             'VALIDATION_FAILED',
