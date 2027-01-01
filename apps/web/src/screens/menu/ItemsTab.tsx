@@ -1,5 +1,6 @@
 /** Categories, items and sizes; the temporarily-unavailable switch per size. */
 import { useState, type SubmitEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { Field } from '../../components/Field.tsx';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { ItemEditor } from './ItemEditor.tsx';
@@ -26,21 +27,29 @@ export function ItemsTab({ can }: { can: MenuAbilities }) {
   const [editing, setEditing] = useState<{ itemId: string | null; categoryId: string } | null>(
     null,
   );
+  // The dashboard's shortcuts: ?new=item and ?new=category.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('new');
   const [tab, setTab] = useState<string | null>(null);
   const [find, setFind] = useState('');
   const items = menu.data?.categories.flatMap((c) => c.items) ?? [];
-  const current = editing?.itemId ? items.find((i) => i.id === editing.itemId) : undefined;
+  const first = menu.data?.categories[0];
+  const opened =
+    editing ??
+    (wanted === 'item' && can.manage && first ? { itemId: null, categoryId: first.id } : null);
+  const current = opened?.itemId ? items.find((i) => i.id === opened.itemId) : undefined;
 
-  if (editing && menu.data && (editing.itemId === null || current)) {
+  if (opened && menu.data && (opened.itemId === null || current)) {
     return (
       <ItemEditor
-        key={editing.itemId ?? 'new'}
+        key={opened.itemId ?? 'new'}
         menu={menu.data}
         item={current ?? null}
-        categoryId={editing.categoryId}
+        categoryId={opened.categoryId}
         canPrice={can.price}
         onClose={() => {
           setEditing(null);
+          if (wanted) setParams({}, { replace: true });
         }}
       />
     );
@@ -97,8 +106,47 @@ export function ItemsTab({ can }: { can: MenuAbilities }) {
     );
   }
 
+  const words = find.trim().toLowerCase();
+  const found = words
+    ? categories
+        .map((c) =>
+          c.name.toLowerCase().includes(words)
+            ? c
+            : { ...c, items: c.items.filter((i) => i.name.toLowerCase().includes(words)) },
+        )
+        .filter((c) => c.items.length > 0 || c.name.toLowerCase().includes(words))
+    : categories;
   return (
     <>
+      {can.manage ? (
+        <section className="card stack" aria-label="Add and find">
+          <div className="row">
+            {categories.length > 0 ? (
+              <Field
+                label="Find an item or category"
+                type="search"
+                autoComplete="off"
+                value={find}
+                onChange={(e) => {
+                  setFind(e.target.value);
+                }}
+              />
+            ) : null}
+            {first ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setEditing({ itemId: null, categoryId: first.id });
+                }}
+              >
+                New item
+              </button>
+            ) : null}
+          </div>
+          <NewCategory focus={wanted === 'category'} />
+        </section>
+      ) : null}
       {menu.isError ? (
         <div role="alert" className="banner banner-danger">
           {writeMessage(menu.error)}
@@ -108,7 +156,8 @@ export function ItemsTab({ can }: { can: MenuAbilities }) {
       {menu.data?.categories.length === 0 ? (
         <p className="muted">The menu is empty. Add a category to start.</p>
       ) : null}
-      {(menu.data?.categories ?? []).map((category) => (
+      {words && found.length === 0 ? <p className="muted">Nothing matches.</p> : null}
+      {found.map((category) => (
         <CategorySection
           key={category.id}
           category={category}
@@ -118,7 +167,6 @@ export function ItemsTab({ can }: { can: MenuAbilities }) {
           }}
         />
       ))}
-      {can.manage ? <NewCategory /> : null}
     </>
   );
 }
@@ -384,7 +432,7 @@ function VariantLine({ variant, canToggle }: { variant: MenuVariant; canToggle: 
   );
 }
 
-function NewCategory() {
+function NewCategory({ focus }: { focus: boolean }) {
   const writes = useWritesAllowed();
   const [name, setName] = useState('');
   const write = useMenuWrite(() => {
@@ -397,11 +445,11 @@ function NewCategory() {
     }
   };
   return (
-    <section className="card stack" aria-labelledby="new-category">
-      <h2 id="new-category">New category</h2>
+    <>
       <form className="row" onSubmit={submit} noValidate>
         <Field
-          label="Category name"
+          label="New category"
+          autoFocus={focus}
           placeholder="e.g. Cold drinks"
           maxLength={80}
           value={name}
@@ -422,6 +470,6 @@ function NewCategory() {
           {writeMessage(write.error)}
         </div>
       ) : null}
-    </section>
+    </>
   );
 }

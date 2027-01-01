@@ -20,6 +20,7 @@ export async function dayEndPrintData(db: Queryable, id: string): Promise<DayEnd
     sales: d.sales,
     byOrderType: d.byOrderType,
     payments: d.payments,
+    tips: d.tips,
     openBills: d.openBills,
     cod: d.cod,
     shifts: d.shifts,

@@ -227,6 +227,30 @@ export async function floorRoutes(app: FastifyInstance, options: FloorRouteOptio
     },
   );
 
+  // Service (owner, Jan 2027): a dine-in order taken at the till, at a location and no table.
+  app.post(
+    '/sessions/service',
+    { config: { permission: 'orders.create' } },
+    async (request, reply) => {
+      const body = parseInput(
+        z.object({ location: locationName.optional() }).strict(),
+        request.body ?? {},
+      );
+      const who = whoOf(request);
+      return handleCommand(
+        pool,
+        request,
+        reply,
+        { scope: 'session.service', actorRef: `user:${who.actor.userId}`, payload: body },
+        async (tx) => {
+          const session = await sessions.openStaffSession(tx, who, { orderType: 'dine_in' });
+          if (body.location) await setSessionLocation(tx, who, session, body.location);
+          return { status: 201, body: sessions.sessionView(session) };
+        },
+      );
+    },
+  );
+
   // Where orders are served (Dec 2026): the list is kept in Settings; whoever takes orders picks.
   app.get('/locations', { config: { permission: 'tables.read' } }, async () => ({
     items: await locationChoices(pool),

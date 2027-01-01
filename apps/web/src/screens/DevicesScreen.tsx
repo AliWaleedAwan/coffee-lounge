@@ -35,6 +35,76 @@ const time = clockFormat({
   minute: '2-digit',
 });
 
+/** The addresses to type or scan on a phone (owner's request, Jan 2027). */
+function ShopAddresses() {
+  const addresses = useQuery({
+    queryKey: ['devices', 'addresses'],
+    queryFn: ({ signal }) =>
+      api<{ order: string | null; staff: string | null }>('/devices/addresses', { signal }),
+    meta: { topics: [] },
+  });
+  const a = addresses.data;
+  return (
+    <section className="card stack" aria-labelledby="addresses-head">
+      <h2 id="addresses-head">Open the app on a phone</h2>
+      {addresses.isError ? (
+        <div role="alert" className="banner banner-danger">
+          {messageOf(addresses.error)}
+        </div>
+      ) : null}
+      {a && (!a.order || !a.staff) ? (
+        <p className="banner banner-warning">
+          This PC has no network address. Connect it to the shop Wi-Fi or router, then open this
+          page again.
+        </p>
+      ) : null}
+      {a?.order && a.staff ? (
+        <div className="row">
+          <div className="setup-qr">
+            <QrCode text={a.order} label="QR code to open the order page" />
+            <p>
+              <strong>To order</strong>: anyone, no login
+              <br />
+              <span className="address">{a.order}</span>
+            </p>
+          </div>
+          <div className="setup-qr">
+            <QrCode text={a.staff} label="QR code to open the staff app" />
+            <p>
+              <strong>Staff app</strong>: after the 3 steps below
+              <br />
+              <span className="address">{a.staff}</span>
+            </p>
+          </div>
+        </div>
+      ) : null}
+      <details>
+        <summary>The phone says “This site can’t be reached”</summary>
+        <ol>
+          <li>Join the phone to the same Wi-Fi as this PC, and switch its mobile data off.</li>
+          <li>Keep this PC on and awake, with Coffee Lounge running.</li>
+          <li>
+            Type the order address above, with <strong>http://</strong> in front, in the
+            phone&apos;s browser.
+          </li>
+          <li>
+            Still nothing: on this PC open Windows Settings → Network &amp; internet → the Wi-Fi or
+            Ethernet → choose <strong>Private network</strong>.
+          </li>
+          <li>
+            Still nothing: a guest Wi-Fi often keeps phones away from the PC. Use the router&apos;s
+            main Wi-Fi, or switch off “AP isolation” on the router.
+          </li>
+          <li>
+            The address here can change when the router restarts. Ask whoever set up the router to
+            give this PC a fixed address.
+          </li>
+        </ol>
+      </details>
+    </section>
+  );
+}
+
 export function DevicesScreen() {
   const client = useQueryClient();
   const me = useSignedIn();
@@ -71,6 +141,7 @@ export function DevicesScreen() {
   return (
     <>
       <h1>Devices</h1>
+      <ShopAddresses />
       <ConnectGuide />
       <section className="card stack" aria-labelledby="new-code">
         <h2 id="new-code">Step 2: make a code for the new device</h2>

@@ -76,7 +76,7 @@ export async function readLedger(
             e.amount::text, e.channel, e.transfer_provider AS provider, e.business_date::text AS "businessDate",
             e.source_type AS "sourceType", e.source_id::text AS "sourceId",
             CASE e.source_type
-              WHEN 'payment' THEN 'Payment · ' || COALESCE(i.invoice_no, s.session_no, 'bill')
+              WHEN 'payment' THEN CASE e.entry_type WHEN 'tip' THEN 'Tip · ' ELSE 'Payment · ' END || COALESCE(i.invoice_no, s.session_no, 'bill')
               WHEN 'cash_movement' THEN CASE cm.kind WHEN 'paid_in' THEN 'Paid in · ' ELSE 'Paid out · ' END || cm.reason
               WHEN 'purchase_receipt' THEN 'Purchase · ' || COALESCE(pr.receipt_no, 'receipt')
               WHEN 'supplier_return' THEN 'Supplier refund · ' || COALESCE(rr.receipt_no, 'return')
@@ -285,6 +285,11 @@ export async function findLedgerMismatches(db: Queryable): Promise<LedgerMismatc
             CASE WHEN e.id IS NULL THEN 'no ledger entry' ELSE 'amount ' || e.amount || ' ≠ ' || p.amount END AS problem
        FROM cl.payments p LEFT JOIN cl.ledger_entries e ON e.source_key = 'payment:' || p.id
       WHERE e.id IS NULL OR e.amount <> p.amount
+     UNION ALL
+     SELECT 'payment', t.payment_id::text,
+            CASE WHEN e.id IS NULL THEN 'no ledger entry for its tip' ELSE 'tip ' || e.amount || ' ≠ ' || t.amount END
+       FROM cl.tips t LEFT JOIN cl.ledger_entries e ON e.source_key = 'tip:' || t.payment_id
+      WHERE e.id IS NULL OR e.amount <> t.amount
      UNION ALL
      SELECT 'cash_movement', m.id::text,
             CASE WHEN e.id IS NULL THEN 'no ledger entry' ELSE 'amount ' || e.amount || ' ≠ ' || m.amount END

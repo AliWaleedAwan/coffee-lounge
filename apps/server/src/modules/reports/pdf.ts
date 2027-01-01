@@ -423,6 +423,8 @@ export async function renderDayEndPdf(
       money(p.collected),
     ]),
   );
+  if (d.tips && Number(d.tips) !== 0)
+    layout.pairs([['Tips for the staff (not sales)', money(d.tips)]]);
   layout.section('Still open when the day ended');
   layout.pairs([
     ['Open bills', pdfCell('int', d.openBills.count)],

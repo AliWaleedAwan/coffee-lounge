@@ -58,7 +58,10 @@ export async function billLines(db: Queryable, invoiceId: string): Promise<Row[]
   return rows;
 }
 
-/** Sales by menu category, with costs and margin for those who may see them. */
+/**
+ * Sales by menu category, with costs and margin for those who may see them. Every category on
+ * the menu is listed, also one without a sale in the period; one with only a refund too.
+ */
 export async function byCategory(db: Queryable, f: SalesFilter): Promise<Row[]> {
   const { rows } = await db.query<Raw>(
     `WITH ${LINES},
@@ -77,11 +80,17 @@ export async function byCategory(db: Queryable, f: SalesFilter): Promise<Row[]> 
                 AND ($3::text IS NULL OR ss.order_type = $3)
                 AND ($4::bigint IS NULL OR mi.category_id = $4) AND ($5::bigint IS NULL OR mi.id = $5)
                 AND ($6::bigint IS NULL OR x.requested_by = $6)
-              GROUP BY mc.name)
-     SELECT s.category, s.items, s.gross::text, s.promotions::text, s.manual::text, s.comps::text,
-            COALESCE(r.refunds, 0)::text AS refunds, s.tracked_net::text, s.cogs::text
-       FROM s LEFT JOIN r ON r.category = s.category
-      ORDER BY s.gross - s.promotions - s.manual - s.comps DESC, s.category`,
+              GROUP BY mc.name),
+       n AS (SELECT category FROM s UNION SELECT category FROM r
+             UNION SELECT name FROM cl.menu_categories
+                    WHERE archived_at IS NULL AND is_active
+                      AND ($4::bigint IS NULL OR id = $4) AND $5::bigint IS NULL)
+     SELECT n.category, COALESCE(s.items, 0) AS items, COALESCE(s.gross, 0)::text AS gross,
+            COALESCE(s.promotions, 0)::text AS promotions, COALESCE(s.manual, 0)::text AS manual,
+            COALESCE(s.comps, 0)::text AS comps, COALESCE(r.refunds, 0)::text AS refunds,
+            COALESCE(s.tracked_net, 0)::text AS tracked_net, COALESCE(s.cogs, 0)::text AS cogs
+       FROM n LEFT JOIN s ON s.category = n.category LEFT JOIN r ON r.category = n.category
+      ORDER BY COALESCE(s.gross - s.promotions - s.manual - s.comps, 0) DESC, n.category`,
     salesParams(f),
   );
   return rows.map((r) => ({ ...r, ...derive(decimals(r)) }));

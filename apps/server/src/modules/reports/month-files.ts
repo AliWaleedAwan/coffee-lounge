@@ -32,6 +32,7 @@ import {
   type MonthTable,
 } from './month-sheet.ts';
 import { addDays, datesOf, monthOf } from './periods.ts';
+import { stockCategories } from './stock.ts';
 import { Book } from './xlsx/book.ts';
 
 export interface MonthFile extends MonthBook {
@@ -164,14 +165,12 @@ export async function amountsOf(
   return days;
 }
 
-/** The columns a first category file starts with: every category in use, in menu order. */
-async function firstColumns(db: Queryable, file: MonthFile): Promise<string[]> {
+/** The columns every category file has: each category in use, in menu order. */
+async function categoryColumns(db: Queryable, file: MonthFile): Promise<string[]> {
   if (file.by === 'item') return [];
+  if (file.kind === 'purchase') return stockCategories(db);
   const { rows } = await db.query<{ name: string }>(
-    file.kind === 'sale'
-      ? `SELECT name FROM cl.menu_categories WHERE archived_at IS NULL AND is_active ORDER BY sort, name, id`
-      : `SELECT DISTINCT btrim(category) AS name FROM cl.inventory_items
-          WHERE archived_at IS NULL AND is_active AND btrim(category) <> '' ORDER BY 1`,
+    `SELECT name FROM cl.menu_categories WHERE archived_at IS NULL AND is_active ORDER BY sort, name, id`,
   );
   return rows.map((r) => r.name);
 }
@@ -342,11 +341,11 @@ export async function updateMonthFile(
       days.sort((a, b) => a.date.localeCompare(b.date)),
       (d) => d.date.slice(0, 7),
     );
-    const startWith = await firstColumns(tx, file);
+    const always = await categoryColumns(tx, file);
     const kept: string[] = [];
     let sheet = '';
     for (const [month, list] of byMonth) {
-      const done = writeDays(book, file, month, list, startWith);
+      const done = writeDays(book, file, month, list, always);
       kept.push(...done.kept);
       sheet = done.sheet.name.trim();
     }

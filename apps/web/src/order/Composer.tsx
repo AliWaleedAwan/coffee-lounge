@@ -6,6 +6,7 @@
  * are flagged in place and the cart is kept (AT-26).
  */
 import { useId, useState, type ReactNode } from 'react';
+import { newId } from '../api/new-id.ts';
 import { API_BASE } from '../api/client.ts';
 import {
   addToCart,
@@ -59,7 +60,7 @@ export function quickLine(item: MenuItem): CartLine | null {
   const v = sizes.length === 1 ? sizes[0] : undefined;
   if (!v || item.modifierGroups.some((g) => g.minSelect > 0)) return null;
   return {
-    key: crypto.randomUUID(),
+    key: newId(),
     variantId: v.id,
     itemName: item.name,
     variantName: v.name,
@@ -535,7 +536,7 @@ export function ItemSheet({
             if (!variant) return;
             const options = item.modifierGroups.flatMap((g) => g.options);
             onAdd({
-              key: crypto.randomUUID(),
+              key: newId(),
               variantId: variant.id,
               itemName: item.name,
               variantName: variant.name,

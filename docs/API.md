@@ -89,16 +89,17 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 |---|---|---|
 | `POST /devices/register` | one-time code | Register device |
 | `POST /devices/registration-codes` | `devices.manage` | Create a one-time code (10 min) |
+| `GET /devices/addresses` | `devices.manage` | The addresses for phones on the shop Wi-Fi, worked out now: `{order, staff}`; null while the PC has no network address |
 | `GET /devices`, `POST /devices/{id}/revoke` | `devices.manage` | List / revoke (immediately ends its sessions) |
 | `POST /auth/login`, `POST /auth/pin-switch`, `POST /auth/logout` | — | Sessions |
 | `GET /auth/me` | — | User, effective permissions + scopes, device |
 | `POST /auth/step-up` | approver's permission | One-use approval token |
-| `GET /users`, `POST /users`, `POST /users/{id}/status` | `users.manage` | People with roles, status and whether a PIN is set; add a person (temporary password, optional PIN, roles; only an owner adds an owner); disable or enable (the last active owner stays, AT-39) |
+| `GET /users`, `POST /users`, `POST /users/{id}/status` | `users.manage` | People with roles, status and whether a PIN is set; add a person (temporary password, optional PIN, roles; only an owner adds an owner); disable or enable (the last active owner stays, AT-39). Only an owner sees the owner: for anyone else the owner is not in the list and their id answers `404` |
 | `GET /auth/waiters` | registered device | Waiter devices only: the active waiters' names and how each comes in (`open` one tap, `pin`, `ask` a manager for a PIN first). Other devices get `{available: false}` |
 | `POST /auth/waiter-login` | registered waiter device | `{username, pin?}`: a waiter starts without a password (owner, Dec 2026). No PIN only for someone who is a waiter and nothing more |
 | `PUT /users/{id}/pin` | `users.manage` | `{pin: "4–6 digits" \| null}`: gives a PIN or takes it away; the limits of `/credentials` apply; their sessions end |
 | `POST /users/{id}/credentials` | `users.manage` | `{password, pin?}`: a forgotten password or PIN (step 5.5). The person must change the password at the next login; their sessions end; not for yourself (use the account page); an owner only by an owner. Audited `user.credentials_reset` (no secrets) |
-| `GET /access/catalog` | `users.manage` | Every permission (module, description, scope kind, 🔒) and every role with its grants and its RBAC.md policies (○ grantable, ✕ forbidden) |
+| `GET /access/catalog` | `users.manage` | Every permission (module, description, scope kind, 🔒) and every role with its grants and its RBAC.md policies (○ grantable, ✕ forbidden); the owner role only for an owner |
 | `GET /users/{id}/effective-permissions` | `users.manage` | What the person may do and where each permission comes from (`role:<key>`, `override:grant`), with scopes (AT-38) |
 | `GET /users/{id}/permission-overrides` | `users.manage` | The person's overrides with effect, reason and who set them |
 | `PUT /users/{id}/permission-overrides/{key}`, `DELETE …?reason=` | `roles.manage` 🔒 | `{effect: grant \| deny, reason}`; deny wins over any role; protected permissions stay the owner's |
@@ -114,6 +115,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `DELETE /tables/{tableId}/assignment` | `tables.assign` | — | End assignment (table becomes unassigned → cashier queue) |
 | `POST /tables/{tableId}/sessions` **[I]** | `orders.create` | S1 | Open dine-in session (guest count optional) |
 | `POST /sessions/takeaway` **[I]** | `orders.create` | S2 | Counter takeaway session (optional `customerName`); its rounds go straight to the kitchen (R2) and it is billed at the counter like a table |
+| `POST /sessions/service` **[I]** | `orders.create` | S2 | Service at the till: a dine-in order without a table (optional `location`, one of the shop's). Otherwise as a counter takeaway |
 | `POST /sessions/delivery` **[I]** | `delivery.create` | S3 | `{channel, paymentMode, customerName?, customerPhone?, customerEmail?, address?, landmark?, notes?}` → `{deliveryId, sessionId}`; items are added as staff rounds (`POST /sessions/{id}/rounds`, refused for items not offered for delivery, AT-114) |
 | `GET /sessions?status=active&type=` | `orders.read_all` (waiter: own tables) | — | Open sessions list |
 | `GET /sessions/{sessionId}` | as above | — | Full session: rounds, lines, counters, live bill summary, delivery |
@@ -130,7 +132,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Permission | SM | Purpose |
 |---|---|---|---|
-| `POST /sessions/{sessionId}/rounds` **[I]** | `orders.create` | R2 | Staff round: **accepted on submit**, reserves stock, prints ticket. Short stock → `422 INSUFFICIENT_STOCK`, nothing saved |
+| `POST /sessions/{sessionId}/rounds` **[I]** | `orders.create` | R2 | Staff round: **accepted on submit**, reserves stock, prints ticket. `printSlips: false` (Complete at the till) keeps the order off paper: the kitchen sees it on its screen and only the bill prints. Short stock → `422 INSUFFICIENT_STOCK`, nothing saved |
 | `GET /approvals` | `orders.accept` | — | Pending rounds **in the caller's acceptance scope** (+ escalated), oldest first, with advisory stock check |
 | `POST /rounds/{roundId}/accept` **[I]** | `orders.accept` (scoped) | R3 | Atomic accept. Losers get `409 ROUND_ALREADY_DECIDED` |
 | `POST /rounds/{roundId}/reject` **[I]** | `orders.accept` (scoped) | R4 | Reason required (shown to guest) |
@@ -141,6 +143,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `GET /sessions/{sessionId}` | `tables.read` | — | Session with every round, its lines and states, and the accepted total |
 | `GET /pickup` | `kitchen.pickup` | — | Open kitchen tickets with units still to pick up, oldest first; `uncollected` after `orders.uncollected_alert_minutes` |
 | `POST /tickets/{ticketId}/start`, `POST /tickets/{ticketId}/ready` | `kitchen.pickup` | — | The kitchen starts a ticket, or says it is ready; the waiter, the till and the guest see it at once (`ticket.started`, `ticket.ready`) |
+| `GET /delivery-locations` | `delivery.create` | — | Where the riders go (`delivery.locations` in Settings) |
 | `GET /locations` | `tables.read` | — | The shop's locations (`floor.locations` in Settings) |
 | `PUT /sessions/{id}/guests` | `orders.create` | — | `{guestCount}` 1 to 50: corrects how many guests sit there |
 | `PUT /sessions/{id}/location` | `orders.create` | — | `{location}`: where this visit is served; otherwise its table's `area` |
@@ -169,7 +172,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 | `POST /invoices/{invoiceId}/discounts` **[I]** | `discounts.apply` | — | `{orderLineId \| null, kind: percent \| fixed, value, reason}`; above the caller's limit (all discounts on the same target counted together) `STEP_UP_REQUIRED`, then `stepUpId` (`discount.over_limit`); `DISCOUNT_OVER_LIMIT` if the approver's own limit is lower (D-14). On a locked bill the figures and `lockVersion` are worked out again; refused once part is paid |
 | `POST /invoices/{invoiceId}/comps` **[I]** | `discounts.comp` | L6 | `{orderLineId, reason}`: the item is free, its cost still counts (D-21). A separate path so each has one permission |
 | `POST /discounts/{discountId}/void` **[I]** | `discounts.apply` (a comp also `discounts.comp`) | — | Before settlement only, with a reason |
-| `POST /invoices/{invoiceId}/payments` **[I]** | `payments.collect` | P1 (+I4) | `{lockVersion, method, amount, tendered?, provider?, reference?, confirmed?}`: cash (`tendered`, change worked out; needs the open shift) / card (`reference` = approval code, optional) / transfer (`provider`, `reference`, `confirmed: true`; `confirmed_by` = caller). A reference that looks like a card number is refused. The Idempotency-Key is stored as the payment's key. Returns `settled`, `invoiceNo`, `change`, `receiptQueued` |
+| `POST /invoices/{invoiceId}/payments` **[I]** | `payments.collect` | P1 (+I4) | `{lockVersion, method, amount, tip?, tendered?, provider?, reference?, confirmed?}`: cash (`tendered`, change worked out; needs the open shift) / card (`reference` = approval code, optional) / transfer (`provider`, `reference`, `confirmed: true`; `confirmed_by` = caller). A reference that looks like a card number is refused. `tip` is for the staff, by the same method and on top of `amount` (D-28); cash received must cover both. The Idempotency-Key is stored as the payment's key. Returns `settled`, `invoiceNo`, `change`, `receiptQueued` |
 | `POST /invoices/{invoiceId}/receipt/reprint` **[I]** | `receipts.reprint` | — | Labelled reprint |
 | `GET /refunds/bills?q=&date=` | `payments.refund_request` | — | Settled bills to refund from (step 5.2), newest first (50): by invoice or order number, table or guest name, or business date; with `total` and `refunded` |
 | `GET /invoices/{invoiceId}/refunds` | `payments.refund_request` | — | The bill for refunding: `invoice` (paid, refunded, business date, where), `lines` (qty, net, `refundedQty`, `refundedAmount`), `payments` (as taken and as corrected: `method`, `provider`, `reference`, `refunded`, `refundable`, `inOpenShift`), `refunds` and corrections with requester and approver, `refundDue` of a cancelled prepaid delivery; `reasons` the owner offers (`refunds.reasons`, step 5.6) |
@@ -187,7 +190,7 @@ Permission column refers to [RBAC.md](RBAC.md). **[I]** = Idempotency-Key requir
 
 | Method & path | Permission | SM | Purpose |
 |---|---|---|---|
-| `GET /deliveries` | `delivery.create` | — | Board: pending dispatch / out / failed and the last 12 hours' finished ones, phones masked (AT-123), items still to pick up, total and due once the bill is prepared, and what each rider is carrying (`outstanding`) |
+| `GET /deliveries` | `delivery.create` | — | Board: pending dispatch / out / failed and the last 12 hours' finished ones (a delivery paid at the till and never sent out leaves after 12 hours too), phones masked (AT-123), items still to pick up, total and due once the bill is prepared, and what each rider is carrying (`outstanding`) |
 | `GET /deliveries/{deliveryId}` | `delivery.create` | — | One delivery with the customer's details in full |
 | `POST /deliveries/{deliveryId}/dispatch` **[I]** | `delivery.dispatch` | D1 | `{riderId}`; every item picked up; prepaid must be settled, COD/card bills are prepared (locked) here (AT-89); prints the rider's slip (address, `CASH/CARD TO COLLECT`) on the receipt printer |
 | `POST /deliveries/{deliveryId}/return` **[I]** | `delivery.record_return` | D2/D3 | `{outcome: 'delivered', method?, reference?, deliveredAt?}`: an unpaid bill is paid in full with `collected_by_rider_id`, cash into the open shift (AT-54, AT-60); or `{outcome: 'failed', reason}`, raising a `failed_delivery` alert |

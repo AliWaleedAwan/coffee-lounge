@@ -1,20 +1,25 @@
 /**
- * The cashier's till (owner's request, Dec 2026, modelled on the shop's old POS): one screen,
- * nothing to scroll for. The order on the left (sent items and new ones), the items of the
- * chosen category (or every item, compact) in the middle, categories on the right, and every action
- * in the bar at the bottom: totals, discount, paid and balance, send to kitchen, hold,
- * pending orders, complete, other payment, void, reprint and exit.
+ * The cashier's till (owner's requests, Dec 2026 and Jan 2027): one screen, nothing to scroll
+ * for. The order on the left, narrow; the whole menu beside it, each category's name with its
+ * items beneath; every action in the bar at the bottom. A new order is a takeaway, a service
+ * (dine-in at one of the shop's locations) or a delivery with the customer's details.
  *
- * New items stay on this screen until they are sent; the same item again raises its quantity.
- * Complete sends what is new, prepares the bill, applies the discount and takes the payment in
- * one press. Keys: F2 complete (cash), F4 pending orders, F8 send to kitchen, / search.
+ * New items stay on this screen until they are sent. Send to kitchen clears the screen for the
+ * next order; the sent one waits in Pending orders. Complete prepares the bill, applies the
+ * discount, takes the payment and the tip in one press, and prints the customer's bill only.
+ * Keys: F2 complete (cash), F4 pending orders, F8 send to kitchen, / search.
  */
 import { Field, SelectField } from '../../components/Field.tsx';
-import { SessionLocation, useLocations, withLocation } from '../../components/Locations.tsx';
+import {
+  SessionLocation,
+  typeName,
+  useLocations,
+  withLocation,
+} from '../../components/Locations.tsx';
 import { notices } from '../../live/notifications.ts';
 import { Decimal, money } from '@cl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
@@ -31,7 +36,10 @@ import {
 } from '../../order/cart.ts';
 import { ItemSheet, noteUse, quickLine, searchItems } from '../../order/Composer.tsx';
 import { useBill, useOpenBills, type Bill, type OpenBill } from '../counter/counter-api.ts';
+import { PaidOrders, PaymentMethods } from '../counter/PaymentMethods.tsx';
+import { DeliveryLocationField, knownCustomer } from '../delivery/customer.tsx';
 import { useSignedIn } from '../Shell.tsx';
+import { MenuBoard } from './MenuBoard.tsx';
 
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 const timeOf = clockFormat({ hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -69,10 +77,12 @@ export interface CompleteInput {
   /** Cash handed over ('' = exact). */
   tendered: string;
   reference: string;
+  /** For the staff, on top of the bill; '' for none. */
+  tip: string;
 }
 
 /**
- * Sends anything new, prepares the bill, applies the discount and takes the whole payment.
+ * Sends anything new (to the kitchen's screen; only the bill prints here), prepares the bill, applies the discount and takes the whole payment.
  * Each step checks the bill as the server has it, so a retry after an error goes on from
  * where it stopped.
  */
@@ -80,8 +90,13 @@ export async function completeOrder(
   sessionId: string,
   cart: readonly CartLine[],
   input: CompleteInput,
+  /** The new items are on the order: a retry after a later error must not send them again. */
+  onSent: () => void = () => undefined,
 ): Promise<{ invoiceNo: string | null; change: string | null }> {
-  if (cart.length > 0) await post(`/sessions/${sessionId}/rounds`, roundBody(cart));
+  if (cart.length > 0) {
+    await post(`/sessions/${sessionId}/rounds`, { ...roundBody(cart), printSlips: false });
+    onSent();
+  }
   let bill = await readBill(sessionId);
   if (bill.lines.length === 0) throw new Error('Nothing on the bill yet: add items first.');
   if (bill.invoice.status === 'open') {
@@ -102,7 +117,8 @@ export async function completeOrder(
   const due = bill.invoice.due;
   if (new Decimal(due).lte(0)) return { invoiceNo: bill.invoice.invoiceNo, change: null };
   const transfer = ['jazzcash', 'easypaisa', 'bank'].includes(input.method);
-  const tendered = input.tendered.trim() || due;
+  const tip = input.tip.trim() && Number(input.tip) > 0 ? money.format(new Decimal(input.tip)) : '';
+  const tendered = input.tendered.trim() || money.format(new Decimal(due).plus(tip || 0));
   const result = await post<{ change: string | null; invoiceNo: string | null }>(
     `/invoices/${bill.invoice.id}/payments`,
     {
@@ -110,6 +126,7 @@ export async function completeOrder(
       method:
         input.method === 'cash' ? 'cash' : input.method === 'card' ? 'card_manual' : 'transfer',
       amount: due,
+      ...(tip ? { tip } : {}),
       ...(input.method === 'cash' ? { tendered } : {}),
       ...(transfer ? { provider: input.method, confirmed: true } : {}),
       ...(input.reference.trim() && input.method !== 'cash'
@@ -142,15 +159,36 @@ function useClock(): Date {
   return now;
 }
 
+type OrderType = 'takeaway' | 'dine_in' | 'delivery';
+const TYPE_LABEL: Record<OrderType, string> = {
+  takeaway: 'Takeaway',
+  dine_in: 'Service',
+  delivery: 'Delivery',
+};
+
 const orderName = (b: {
+  orderType: string;
   tableName: string | null;
   customerName: string | null;
   location?: string | null;
-}) =>
-  withLocation(
-    b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : 'Takeaway'),
+}) => {
+  const type = typeName(b.orderType);
+  return withLocation(
+    b.tableName ?? (b.customerName ? `${type} · ${b.customerName}` : type),
     b.location,
   );
+};
+
+/** The customer of a delivery, as the rider needs them. */
+interface Customer {
+  name: string;
+  phone: string;
+  location: string;
+  notes: string;
+}
+const NO_CUSTOMER: Customer = { name: '', phone: '', location: '', notes: '' };
+const customerReady = (c: Customer): boolean =>
+  /^[0-9 +()-]{4,20}$/.test(c.phone.trim()) && c.location.trim().length > 0;
 
 const KITCHEN = { sent: 'in the kitchen', preparing: 'preparing', ready: 'ready' } as const;
 
@@ -165,7 +203,8 @@ export function PosScreen() {
   const sessionId = params.get('session');
   const bill = useBill(sessionId);
   const bills = useOpenBills();
-  const orderType = bill.data?.session.orderType ?? 'takeaway';
+  const [newType, setNewType] = useState<OrderType>('takeaway');
+  const orderType = sessionId ? (bill.data?.session.orderType ?? newType) : newType;
   const menu = useQuery({
     queryKey: ['menu', 'staff', orderType],
     queryFn: ({ signal }) =>
@@ -175,32 +214,28 @@ export function PosScreen() {
   const categories = menu.data?.categories ?? [];
 
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [discountPct, setDiscountPct] = useState('');
   // The discount box shows only after the cashier presses Discount.
   const [discountOpen, setDiscountOpen] = useState(false);
   const [paidInput, setPaidInput] = useState('');
+  const [tipInput, setTipInput] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ invoiceNo: string | null; change: string | null } | null>(
     null,
   );
-  const [dialog, setDialog] = useState<'pending' | 'pay' | 'void' | null>(null);
+  /** The order just sent, so the cleared screen still says what happened. */
+  const [sent, setSent] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'pending' | 'pay' | 'void' | 'customer' | 'method' | null>(
+    null,
+  );
   const [choosing, setChoosing] = useState<MenuItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
   // Where a new order is served; once it exists its own location counts.
   const locations = useLocations();
   const [newLocation, setNewLocation] = useState('');
-
-  // No category chosen: every item, grouped by category, so the whole menu fits one screen.
-  const activeCategory = categories.find((c) => c.id === category);
-  const groups: { name: string | null; items: MenuItem[] }[] = query.trim()
-    ? [{ name: null, items: searchItems(categories, query) }]
-    : activeCategory
-      ? [{ name: null, items: activeCategory.items }]
-      : categories.map((c) => ({ name: c.name, items: c.items }));
-  const shown = groups.flatMap((g) => g.items);
+  const [customer, setCustomer] = useState<Customer>(NO_CUSTOMER);
 
   const b = bill.data;
   const locked = b?.invoice.status === 'locked';
@@ -216,7 +251,11 @@ export function PosScreen() {
       ? total.times(discountPct.trim()).dividedBy(100).toDecimalPlaces(0)
       : new Decimal(0);
   const alreadyPaid = b ? new Decimal(b.invoice.paidTotal) : new Decimal(0);
-  const payable = Decimal.max(total.minus(discount).minus(alreadyPaid), 0);
+  const tipOk = tipInput.trim() === '' || AMOUNT.test(tipInput.trim());
+  const tip = tipOk && tipInput.trim() ? new Decimal(tipInput.trim()) : new Decimal(0);
+  const toPay = Decimal.max(total.minus(discount).minus(alreadyPaid), 0);
+  // What the customer hands over: the bill, and the tip for the staff on top of it.
+  const payable = toPay.plus(tip);
   const paidOk = paidInput.trim() === '' || AMOUNT.test(paidInput.trim());
   const paid = paidOk && paidInput.trim() ? new Decimal(paidInput.trim()) : payable;
   const balance = paid.minus(payable);
@@ -245,6 +284,12 @@ export function PosScreen() {
   };
   const openOrder = (id: string | null) => {
     setCart([]);
+    setQuery('');
+    setNewType('takeaway');
+    setNewLocation('');
+    setCustomer(NO_CUSTOMER);
+    setTipInput('');
+    setSent(null);
     setDiscountPct('');
     setDiscountOpen(false);
     setPaidInput('');
@@ -253,16 +298,34 @@ export function PosScreen() {
     setDialog(null);
     setParams(id ? { session: id } : {});
   };
-  /** The order on screen, or a new takeaway; show = put it on screen (not when holding). */
-  const ensureSession = async (show = true): Promise<string> => {
-    if (sessionId) return sessionId;
-    const s = await post<{ id: string }>(
-      '/sessions/takeaway',
-      newLocation ? { location: newLocation } : {},
-    );
-    setNewLocation('');
-    if (show) setParams({ session: s.id });
-    return s.id;
+  /**
+   * The order on screen, or a new one of the chosen type. It is put on screen at once, so a
+   * step that fails afterwards is tried again on the same order.
+   */
+  const ensureSession = async (): Promise<{ id: string; sessionNo: string }> => {
+    if (sessionId) return { id: sessionId, sessionNo: b?.session.sessionNo ?? '' };
+    if (newType === 'delivery' && !customerReady(customer)) {
+      setDialog('customer');
+      throw new Error('Enter the phone number and the delivery location first.');
+    }
+    const s =
+      newType === 'delivery'
+        ? await post<{ sessionId: string; sessionNo: string }>('/sessions/delivery', {
+            channel: 'phone',
+            paymentMode: 'cod_cash',
+            customerPhone: customer.phone.trim(),
+            address: customer.location.trim(),
+            ...(customer.name.trim() ? { customerName: customer.name.trim() } : {}),
+            ...(customer.notes.trim() ? { notes: customer.notes.trim() } : {}),
+          }).then((d) => ({ id: d.sessionId, sessionNo: d.sessionNo }))
+        : newType === 'dine_in'
+          ? await post<{ id: string; sessionNo: string }>(
+              '/sessions/service',
+              newLocation ? { location: newLocation } : {},
+            )
+          : await post<{ id: string; sessionNo: string }>('/sessions/takeaway', {});
+    setParams({ session: s.id });
+    return s;
   };
   const add = (item: MenuItem) => {
     if (!canOrder) return;
@@ -274,25 +337,41 @@ export function PosScreen() {
     noteUse(item.id);
     setCart((c) => addToCart(c, line));
     setDone(null);
+    setSent(null);
   };
-  const sendToKitchen = (thenClear: boolean) =>
+  /** Sends the new items, then clears the screen for the next order (owner, Jan 2027). */
+  const sendToKitchen = () =>
     run('send', async () => {
-      const sid = await ensureSession(!thenClear);
-      if (cart.length > 0) await post(`/sessions/${sid}/rounds`, roundBody(cart));
-      setCart([]);
-      if (thenClear) openOrder(null);
+      const s = await ensureSession();
+      await post(`/sessions/${s.id}/rounds`, roundBody(cart));
+      openOrder(null);
+      setSent(s.sessionNo);
+      search.current?.focus();
     });
   const complete = (method: PayMethod, tendered: string, reference: string) =>
     run('complete', async () => {
-      const sid = await ensureSession();
-      const r = await completeOrder(sid, cart, { method, discountPct, tendered, reference });
-      setCart([]);
+      const { id } = await ensureSession();
+      const r = await completeOrder(
+        id,
+        cart,
+        { method, discountPct, tendered, reference, tip: tipInput },
+        () => {
+          setCart([]);
+        },
+      );
       setPaidInput('');
+      setTipInput('');
       setDialog(null);
       setDone(r);
     });
 
-  // Keys for the whole till.
+  const hasItems = cart.length > 0 || (b?.lines.length ?? 0) > 0;
+  const canSend = writes && busy === null && canOrder && cart.length > 0;
+  const canComplete =
+    writes && busy === null && !settled && pctOk && paidOk && tipOk && balance.gte(0) && hasItems;
+
+  // Keys for the whole till; an open dialog has its own buttons.
+  const covered = dialog !== null || choosing !== null;
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
     keys.current = (e) => {
@@ -303,14 +382,13 @@ export function PosScreen() {
         search.current?.focus();
       } else if (e.key === 'F2') {
         e.preventDefault();
-        if (!settled && (cart.length > 0 || (b?.lines.length ?? 0) > 0))
-          void complete('cash', paidInput, '');
+        if (canComplete && !covered) void complete('cash', paidInput, '');
       } else if (e.key === 'F4') {
         e.preventDefault();
         setDialog('pending');
       } else if (e.key === 'F8') {
         e.preventDefault();
-        if (cart.length > 0) void sendToKitchen(false);
+        if (canSend && !covered) void sendToKitchen();
       } else if (e.key === 'Escape') {
         setDialog(null);
         setChoosing(null);
@@ -346,33 +424,65 @@ export function PosScreen() {
           <span className="muted">Order no</span>
           <strong>{b?.session.sessionNo ?? 'New'}</strong>
         </div>
-        <div className="pos-order-name">
-          <strong>{b ? orderName(b.session) : 'New takeaway'}</strong>
-          <span className="muted">
-            Cashier: {me.user.name}
-            {b?.invoice.invoiceNo ? ` · Bill ${b.invoice.invoiceNo}` : ''}
-          </span>
-        </div>
+        {sessionId ? (
+          <div className="pos-order-name">
+            <strong>{b ? orderName(b.session) : 'Opening…'}</strong>
+            {b?.invoice.invoiceNo ? (
+              <span className="muted">Bill {b.invoice.invoiceNo}</span>
+            ) : null}
+          </div>
+        ) : (
+          <div className="pos-types" role="group" aria-label="Type of order">
+            {(Object.keys(TYPE_LABEL) as OrderType[])
+              .filter((t) => t !== 'delivery' || permissions.has('delivery.create'))
+              .map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={newType === t}
+                  onClick={() => {
+                    setNewType(t);
+                    if (t === 'delivery') setDialog('customer');
+                  }}
+                >
+                  {TYPE_LABEL[t]}
+                </button>
+              ))}
+          </div>
+        )}
         <div className="pos-location">
-          {sessionId && b && !settled ? (
+          {sessionId && b && !settled && orderType === 'dine_in' ? (
             <SessionLocation
               key={sessionId}
               sessionId={sessionId}
               location={b.session.location ?? null}
               disabled={!permissions.has('orders.create')}
             />
-          ) : !sessionId && locations.length > 0 ? (
+          ) : !sessionId && newType === 'dine_in' && locations.length > 0 ? (
             <SelectField
               label="Location"
               value={newLocation}
               options={[
-                { value: '', label: 'Takeaway' },
+                { value: '', label: 'No location' },
                 ...locations.map((l) => ({ value: l, label: l })),
               ]}
               onChange={setNewLocation}
             />
+          ) : !sessionId && newType === 'delivery' ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setDialog('customer');
+              }}
+            >
+              {customerReady(customer)
+                ? `${customer.name.trim() || customer.phone.trim()} · ${customer.location}`
+                : 'Customer details'}
+            </button>
           ) : null}
         </div>
+        <span className="topbar-spacer" />
         <div className="pos-clock" aria-live="off">
           <strong>{timeOf.format(now)}</strong>
           <span>{dateOf.format(now)}</span>
@@ -388,17 +498,16 @@ export function PosScreen() {
         >
           New order
         </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            void navigate('/counter');
+          }}
+        >
+          Exit
+        </button>
       </header>
-
-      <NewOrderNotice
-        bills={bills.data?.items ?? []}
-        current={sessionId}
-        onOpen={(n) => {
-          if (n.waiting) void navigate('/approvals');
-          else openOrder(n.session);
-        }}
-        keep={cart.length > 0}
-      />
 
       <section className="pos-order" aria-label="This order">
         <input
@@ -428,9 +537,6 @@ export function PosScreen() {
               <tr>
                 <th scope="col">Item</th>
                 <th scope="col" className="num">
-                  Price
-                </th>
-                <th scope="col" className="num">
                   Qty
                 </th>
                 <th scope="col" className="num">
@@ -449,9 +555,10 @@ export function PosScreen() {
                     {l.modifiers.length > 0 ? (
                       <div className="muted">{l.modifiers.join(', ')}</div>
                     ) : null}
-                    <span className="chip chip-ok">Sent</span>
+                    {l.billableQty > 1 ? (
+                      <div className="muted">{rupees(l.unitPrice)} each</div>
+                    ) : null}
                   </td>
-                  <td className="num">{rupees(l.unitPrice)}</td>
                   <td className="num">{l.billableQty}</td>
                   <td className="num">{rupees(l.gross)}</td>
                   <td>
@@ -480,9 +587,8 @@ export function PosScreen() {
                     {l.optionNames.length > 0 ? (
                       <div className="muted">{l.optionNames.join(', ')}</div>
                     ) : null}
-                    <span className="chip chip-warning">New</span>
+                    {l.qty > 1 ? <div className="muted">{rupees(l.unitPrice)} each</div> : null}
                   </td>
-                  <td className="num">{rupees(l.unitPrice)}</td>
                   <td className="num">
                     <span className="pos-qty">
                       <button
@@ -533,6 +639,9 @@ export function PosScreen() {
             </p>
           ) : null}
         </div>
+        {cart.length > 0 && (b?.lines.length ?? 0) > 0 ? (
+          <p className="muted">Shaded items are not sent yet.</p>
+        ) : null}
         {locked && !settled ? (
           <p className="muted">
             The bill is prepared. To add items, reopen it from Bills &amp; payments.
@@ -540,89 +649,50 @@ export function PosScreen() {
         ) : null}
       </section>
 
-      <section
-        className="pos-items"
-        aria-label={query ? 'Search results' : (activeCategory?.name ?? 'All items')}
-      >
-        <h2 className="pos-items-title">
-          {query ? `Search: ${query}` : (activeCategory?.name ?? 'All items')}
-        </h2>
+      <div className="pos-notes">
+        <NewOrderNotice
+          bills={bills.data?.items ?? []}
+          current={sessionId}
+          onOpen={(n) => {
+            if (n.waiting) void navigate('/approvals');
+            else openOrder(n.session);
+          }}
+          keep={cart.length > 0}
+        />
+        {error ? (
+          <div role="alert" className="banner banner-danger">
+            {error}
+          </div>
+        ) : null}
+        {done ? (
+          <div role="status" className="banner banner-success">
+            Paid{done.invoiceNo ? ` · ${done.invoiceNo}` : ''}
+            {done.change && Number(done.change) > 0 ? ` · give change ${rupees(done.change)}` : ''}.
+            Press Next customer.
+          </div>
+        ) : null}
+        {sent !== null ? (
+          <div role="status" className="banner banner-success">
+            Order {sent} is sent to the kitchen. Ready for the next customer.
+          </div>
+        ) : null}
+      </div>
+
+      <div className="pos-board">
         {menu.isError ? (
           <div role="alert" className="banner banner-danger">
             {messageOf(menu.error)}
           </div>
         ) : null}
-        <div className="pos-grid">
-          {groups.map((g) => (
-            <Fragment key={g.name ?? 'items'}>
-              {g.name && g.items.length > 0 ? <h3 className="pos-group">{g.name}</h3> : null}
-              {g.items.map((item) => {
-                const v = item.variants.find((x) => x.isDefault) ?? item.variants[0];
-                const soldOut = !item.variants.some((x) => x.available);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="pos-tile"
-                    disabled={!canOrder || soldOut || !writes}
-                    onClick={() => {
-                      add(item);
-                    }}
-                  >
-                    <span className="pos-tile-name">
-                      {item.code ? <span className="muted">{item.code} </span> : null}
-                      {item.name}
-                    </span>
-                    <span className="pos-tile-price">
-                      {soldOut ? 'Sold out' : v ? rupees(v.promotionPrice ?? v.price) : ''}
-                      {item.variants.length > 1 || item.modifierGroups.length > 0 ? ' …' : ''}
-                    </span>
-                  </button>
-                );
-              })}
-            </Fragment>
-          ))}
-        </div>
-        {shown.length === 0 && menu.data ? <p className="muted">No items here.</p> : null}
-      </section>
-
-      <aside className="pos-side" aria-label="Categories">
-        <h2>Categories</h2>
-        {/* Every category in view at any height: more columns when there are many. */}
-        <div
-          className="pos-cats"
-          style={{
-            gridTemplateColumns: `repeat(${String(Math.ceil((categories.length + 1) / 16))}, minmax(0, 1fr))`,
-          }}
-        >
-          <button
-            type="button"
-            className="pos-cat"
-            aria-pressed={!query && !activeCategory}
-            onClick={() => {
-              setCategory(null);
-              setQuery('');
-            }}
-          >
-            All items
-          </button>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className="pos-cat"
-              title={c.name}
-              aria-pressed={!query && c.id === activeCategory?.id}
-              onClick={() => {
-                setCategory(c.id);
-                setQuery('');
-              }}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-      </aside>
+        <MenuBoard
+          key={orderType}
+          categories={categories}
+          query={query}
+          disabled={!canOrder || !writes}
+          loaded={menu.isSuccess}
+          onPick={add}
+        />
+      </div>
 
       <footer className="pos-bar" aria-label="Totals and actions">
         <dl className="pos-figures">
@@ -655,8 +725,28 @@ export function PosScreen() {
               </dd>
             </div>
           ) : null}
+          {settled ? null : (
+            <div>
+              <dt>
+                <label htmlFor="pos-tip">Tip</label>
+              </dt>
+              <dd>
+                <input
+                  id="pos-tip"
+                  inputMode="decimal"
+                  className="pos-input pos-input-small"
+                  placeholder="0"
+                  aria-invalid={!tipOk}
+                  value={tipInput}
+                  onChange={(e) => {
+                    setTipInput(e.target.value);
+                  }}
+                />
+              </dd>
+            </div>
+          )}
           <div>
-            <dt>Payable</dt>
+            <dt>{tip.gt(0) ? 'Payable + tip' : 'Payable'}</dt>
             <dd className="pos-payable">{rupees(money.format(payable))}</dd>
           </div>
           <div>
@@ -702,22 +792,12 @@ export function PosScreen() {
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={!writes || busy !== null || cart.length === 0}
+            disabled={!canSend}
             onClick={() => {
-              void sendToKitchen(false);
+              void sendToKitchen();
             }}
           >
-            Send to kitchen <kbd>F8</kbd>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={!writes || busy !== null || (cart.length === 0 && !sessionId) || settled}
-            onClick={() => {
-              void sendToKitchen(true);
-            }}
-          >
-            Hold order
+            {busy === 'send' ? 'Sending…' : 'Send to kitchen'} <kbd>F8</kbd>
           </button>
           <button
             type="button"
@@ -732,17 +812,12 @@ export function PosScreen() {
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={
-              !writes ||
-              busy !== null ||
-              settled ||
-              (cart.length === 0 && (b?.lines.length ?? 0) === 0)
-            }
+            disabled={!writes || busy !== null || settled || !hasItems || !pctOk || !tipOk}
             onClick={() => {
               setDialog('pay');
             }}
           >
-            Card / other payment
+            Card / other
           </button>
           <button
             type="button"
@@ -754,6 +829,18 @@ export function PosScreen() {
           >
             Void order
           </button>
+          {settled && permissions.has('payments.refund_request') ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!writes || busy !== null}
+              onClick={() => {
+                setDialog('method');
+              }}
+            >
+              Change payment method
+            </button>
+          ) : null}
           {settled && permissions.has('receipts.reprint') ? (
             <button
               type="button"
@@ -768,15 +855,6 @@ export function PosScreen() {
               Reprint receipt
             </button>
           ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => {
-              void navigate('/counter');
-            }}
-          >
-            Exit
-          </button>
           {settled ? (
             <button
               type="button"
@@ -792,14 +870,7 @@ export function PosScreen() {
             <button
               type="button"
               className="btn btn-primary btn-lg pos-complete"
-              disabled={
-                !writes ||
-                busy !== null ||
-                !pctOk ||
-                !paidOk ||
-                balance.lt(0) ||
-                (cart.length === 0 && (b?.lines.length ?? 0) === 0)
-              }
+              disabled={!canComplete}
               onClick={() => {
                 void complete('cash', paidInput, '');
               }}
@@ -811,18 +882,6 @@ export function PosScreen() {
             </button>
           )}
         </div>
-        {error ? (
-          <div role="alert" className="banner banner-danger pos-message">
-            {error}
-          </div>
-        ) : null}
-        {done ? (
-          <div role="status" className="banner banner-success pos-message">
-            Paid{done.invoiceNo ? ` · ${done.invoiceNo}` : ''}
-            {done.change && Number(done.change) > 0 ? ` · give change ${rupees(done.change)}` : ''}.
-            Press Next customer.
-          </div>
-        ) : null}
       </footer>
 
       {choosing ? (
@@ -859,8 +918,36 @@ export function PosScreen() {
             openOrder(id);
           }}
           canVoid={permissions.has('orders.void')}
+          canChangeMethod={permissions.has('payments.refund_request')}
           onChanged={refresh}
         />
+      ) : null}
+
+      {dialog === 'customer' ? (
+        <CustomerDialog
+          value={customer}
+          onClose={() => {
+            setDialog(null);
+          }}
+          onSave={(c) => {
+            setCustomer(c);
+            setError(null);
+            setDialog(null);
+            search.current?.focus();
+          }}
+        />
+      ) : null}
+
+      {dialog === 'method' && b ? (
+        <Dialog
+          title={`Change the payment method · order ${b.session.sessionNo}`}
+          onClose={() => {
+            setDialog(null);
+          }}
+          wide
+        >
+          <PaymentMethods invoiceId={b.invoice.id} />
+        </Dialog>
       ) : null}
 
       {dialog === 'pay' ? (
@@ -930,7 +1017,7 @@ function NewOrderNotice({
           type="button"
           className="btn btn-primary"
           disabled={keep}
-          title={keep ? 'Send or hold the order on screen first' : undefined}
+          title={keep ? 'Send the order on screen to the kitchen first' : undefined}
           onClick={() => {
             notices.markRead(latest.id);
             onOpen({ session, waiting });
@@ -997,6 +1084,7 @@ function PendingOrders({
   onClose,
   onView,
   canVoid,
+  canChangeMethod,
   onChanged,
 }: {
   items: OpenBill[];
@@ -1004,6 +1092,7 @@ function PendingOrders({
   onClose: () => void;
   onView: (sessionId: string) => void;
   canVoid: boolean;
+  canChangeMethod: boolean;
   onChanged: () => Promise<void>;
 }) {
   const writes = useWritesAllowed();
@@ -1011,6 +1100,7 @@ function PendingOrders({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [paid, setPaid] = useState(false);
   const list = items.filter((b) =>
     `${b.sessionNo} ${orderName(b)}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
@@ -1028,116 +1118,145 @@ function PendingOrders({
     );
   }
   return (
-    <Dialog title={`Pending orders (${String(items.length)})`} onClose={onClose} wide>
-      <input
-        className="pos-search"
-        aria-label="Find an order by number or name"
-        placeholder="Find by order number or name"
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-        }}
-      />
-      {error ? (
-        <div role="alert" className="banner banner-danger">
-          {error}
+    <Dialog
+      title={paid ? 'Paid orders' : `Pending orders (${String(items.length)})`}
+      onClose={onClose}
+      wide
+    >
+      {canChangeMethod ? (
+        <div className="row" role="group" aria-label="Which orders">
+          {[false, true].map((p) => (
+            <button
+              key={String(p)}
+              type="button"
+              className={paid === p ? 'btn btn-primary' : 'btn btn-secondary'}
+              aria-pressed={paid === p}
+              onClick={() => {
+                setPaid(p);
+              }}
+            >
+              {p ? 'Paid' : 'Pending'}
+            </button>
+          ))}
         </div>
       ) : null}
-      <div className="pos-pending-list">
-        <table className="data">
-          <thead>
-            <tr>
-              <th scope="col">Order no</th>
-              <th scope="col">Order</th>
-              <th scope="col">Date</th>
-              <th scope="col">Time</th>
-              <th scope="col" className="num">
-                Total
-              </th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((o) => (
-              <tr key={o.sessionId} aria-current={o.sessionId === current ? 'true' : undefined}>
-                <td>
-                  <strong>{o.sessionNo}</strong>
-                </td>
-                <td>
-                  {orderName(o)}
-                  <div className="muted">
-                    {o.items} item{o.items === 1 ? '' : 's'}
-                    {o.invoiceStatus === 'locked' ? ' · bill ready' : ''}
-                    {o.billRequested ? ' · asked for the bill' : ''}
-                    {o.pendingRounds > 0
-                      ? ' · waiting to be accepted'
-                      : o.kitchen
-                        ? ` · ${KITCHEN[o.kitchen]}`
-                        : ''}
-                  </div>
-                </td>
-                <td>{shortDate.format(new Date(o.openedAt))}</td>
-                <td>{shortTime.format(new Date(o.openedAt))}</td>
-                <td className="num">{rupees(o.total)}</td>
-                <td>
-                  <span className="row pos-pending-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        onView(o.sessionId);
-                      }}
-                    >
-                      View
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={!writes || o.items === 0}
-                      onClick={() => {
-                        setError(null);
-                        setCompleting(o);
-                      }}
-                    >
-                      Complete
-                    </button>
-                    {canVoid ? (
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        disabled={!writes || busy !== null}
-                        onClick={() => {
-                          if (
-                            !window.confirm(
-                              `Delete order ${o.sessionNo}? Items not made yet are cancelled.`,
-                            )
-                          )
-                            return;
-                          setBusy(o.sessionId);
-                          setError(null);
-                          void (async () => {
-                            try {
-                              await voidOrder(await readBill(o.sessionId), 'Deleted at the till');
-                            } catch (e) {
-                              setError(messageOf(e));
-                            } finally {
-                              setBusy(null);
-                              await onChanged();
-                            }
-                          })();
-                        }}
-                      >
-                        {busy === o.sessionId ? 'Deleting…' : 'Delete'}
-                      </button>
-                    ) : null}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list.length === 0 ? <p className="muted">No pending orders.</p> : null}
-      </div>
+      {paid ? <PaidOrders /> : null}
+      {paid ? null : (
+        <>
+          <input
+            className="pos-search"
+            aria-label="Find an order by number or name"
+            placeholder="Find by order number or name"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+            }}
+          />
+          {error ? (
+            <div role="alert" className="banner banner-danger">
+              {error}
+            </div>
+          ) : null}
+          <div className="pos-pending-list">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th scope="col">Order no</th>
+                  <th scope="col">Order</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Time</th>
+                  <th scope="col" className="num">
+                    Total
+                  </th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((o) => (
+                  <tr key={o.sessionId} aria-current={o.sessionId === current ? 'true' : undefined}>
+                    <td>
+                      <strong>{o.sessionNo}</strong>
+                    </td>
+                    <td>
+                      {orderName(o)}
+                      <div className="muted">
+                        {o.items} item{o.items === 1 ? '' : 's'}
+                        {o.invoiceStatus === 'locked' ? ' · bill ready' : ''}
+                        {o.billRequested ? ' · asked for the bill' : ''}
+                        {o.pendingRounds > 0
+                          ? ' · waiting to be accepted'
+                          : o.kitchen
+                            ? ` · ${KITCHEN[o.kitchen]}`
+                            : ''}
+                      </div>
+                    </td>
+                    <td>{shortDate.format(new Date(o.openedAt))}</td>
+                    <td>{shortTime.format(new Date(o.openedAt))}</td>
+                    <td className="num">{rupees(o.total)}</td>
+                    <td>
+                      <span className="row pos-pending-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            onView(o.sessionId);
+                          }}
+                        >
+                          View
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={!writes || o.items === 0}
+                          onClick={() => {
+                            setError(null);
+                            setCompleting(o);
+                          }}
+                        >
+                          Complete
+                        </button>
+                        {canVoid ? (
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={!writes || busy !== null}
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  `Delete order ${o.sessionNo}? Items not made yet are cancelled.`,
+                                )
+                              )
+                                return;
+                              setBusy(o.sessionId);
+                              setError(null);
+                              void (async () => {
+                                try {
+                                  await voidOrder(
+                                    await readBill(o.sessionId),
+                                    'Deleted at the till',
+                                  );
+                                } catch (e) {
+                                  setError(messageOf(e));
+                                } finally {
+                                  setBusy(null);
+                                  await onChanged();
+                                }
+                              })();
+                            }}
+                          >
+                            {busy === o.sessionId ? 'Deleting…' : 'Delete'}
+                          </button>
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {list.length === 0 ? <p className="muted">No pending orders.</p> : null}
+          </div>
+        </>
+      )}
     </Dialog>
   );
 }
@@ -1156,6 +1275,7 @@ function CompleteDialog({
   const [method, setMethod] = useState<PayMethod>('cash');
   const [pct, setPct] = useState('');
   const [given, setGiven] = useState('');
+  const [tipInput, setTipInput] = useState('');
   const [reference, setReference] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1168,7 +1288,9 @@ function CompleteDialog({
   const pctOk = pct.trim() === '' || /^\d{1,2}(\.\d{1,2})?$|^100$/.test(pct.trim());
   const discount =
     pctOk && pct.trim() ? due.times(pct.trim()).dividedBy(100).toDecimalPlaces(0) : new Decimal(0);
-  const payable = Decimal.max(due.minus(discount), 0);
+  const tipOk = tipInput.trim() === '' || AMOUNT.test(tipInput.trim());
+  const tip = tipOk && tipInput.trim() ? new Decimal(tipInput.trim()) : new Decimal(0);
+  const payable = Decimal.max(due.minus(discount), 0).plus(tip);
   const givenOk = given.trim() === '' || AMOUNT.test(given.trim());
   const paid = givenOk && given.trim() ? new Decimal(given.trim()) : payable;
   const remaining = payable.minus(paid);
@@ -1178,6 +1300,7 @@ function CompleteDialog({
     !busy &&
     confirmed &&
     pctOk &&
+    tipOk &&
     givenOk &&
     remaining.lte(0) &&
     (!transfer || reference.trim() !== '');
@@ -1226,6 +1349,22 @@ function CompleteDialog({
             }}
           />
           {discount.gt(0) ? ` −${rupees(money.format(discount))}` : ''}
+        </dd>
+        <dt>
+          <label htmlFor="c-tip">Tip</label>
+        </dt>
+        <dd>
+          <input
+            id="c-tip"
+            className="pos-input"
+            inputMode="decimal"
+            placeholder="0"
+            aria-invalid={!tipOk}
+            value={tipInput}
+            onChange={(e) => {
+              setTipInput(e.target.value);
+            }}
+          />
         </dd>
         <dt className="total">To pay</dt>
         <dd className="total">{rupees(money.format(payable))}</dd>
@@ -1302,6 +1441,7 @@ function CompleteDialog({
                     discountPct: pct,
                     tendered: method === 'cash' ? given : '',
                     reference,
+                    tip: tipInput,
                   }),
                 );
               } catch (e) {
@@ -1382,6 +1522,85 @@ function PayDialog({
       >
         {busy ? 'Taking payment…' : `Paid by ${METHOD_LABEL[method]} · complete`}
       </button>
+    </Dialog>
+  );
+}
+
+/** Who a delivery is for: phone and location are needed, name and rider notes help. */
+function CustomerDialog({
+  value,
+  onClose,
+  onSave,
+}: {
+  value: Customer;
+  onClose: () => void;
+  onSave: (customer: Customer) => void;
+}) {
+  const [c, setC] = useState(value);
+  const set = (key: keyof Customer) => (v: string) => {
+    setC((now) => ({ ...now, [key]: v }));
+  };
+  return (
+    <Dialog title="Delivery: customer details" onClose={onClose}>
+      <form
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (customerReady(c)) onSave(c);
+        }}
+      >
+        <div className="row">
+          <Field
+            label="Phone"
+            inputMode="tel"
+            autoFocus
+            autoComplete="off"
+            maxLength={20}
+            value={c.phone}
+            onChange={(e) => {
+              set('phone')(e.target.value);
+            }}
+            onBlur={() => {
+              void knownCustomer(c.phone).then((known) => {
+                if (!known) return;
+                setC((now) => ({
+                  ...now,
+                  name: now.name || (known.name ?? ''),
+                  location: now.location || (known.location ?? ''),
+                }));
+              });
+            }}
+          />
+          <Field
+            label="Name"
+            autoComplete="off"
+            maxLength={60}
+            value={c.name}
+            onChange={(e) => {
+              set('name')(e.target.value);
+            }}
+          />
+        </div>
+        <DeliveryLocationField value={c.location} onChange={set('location')} />
+        <Field
+          label="Rider notes (optional)"
+          autoComplete="off"
+          maxLength={200}
+          value={c.notes}
+          onChange={(e) => {
+            set('notes')(e.target.value);
+          }}
+        />
+        <div className="row">
+          <button type="submit" className="btn btn-primary btn-lg" disabled={!customerReady(c)}>
+            Use these details
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Back
+          </button>
+        </div>
+      </form>
     </Dialog>
   );
 }

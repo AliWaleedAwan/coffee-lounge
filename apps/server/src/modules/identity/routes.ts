@@ -93,6 +93,7 @@ export interface IdentityRouteOptions {
   /** For the phone setup QR code: `http://<shop address>:8080` (floor routes, same rule). */
   guestBaseUrl?: string | undefined;
   customerPort?: number | undefined;
+  staffPort?: number | undefined;
 }
 
 export async function identityRoutes(
@@ -132,6 +133,15 @@ export async function identityRoutes(
       });
     },
   );
+
+  /** What a phone or tablet on the shop Wi-Fi opens: to order, and for the staff app. */
+  app.get('/devices/addresses', { config: { permission: 'devices.manage' } }, async (request) => {
+    const base = shopBase(request, options.guestBaseUrl, options.customerPort);
+    return {
+      order: base ? `${base}/self-order` : null,
+      staff: base ? `https://${new URL(base).hostname}:${String(options.staffPort ?? 8443)}` : null,
+    };
+  });
 
   app.post('/devices/register', { config: { auth: 'public' } }, async (request, reply) => {
     const { token, device } = await guarded(registerThrottle, request, reply, () => {
@@ -274,8 +284,8 @@ export async function identityRoutes(
   });
 
   // ------------------------------------------------------------ users and permissions
-  app.get('/users', { config: { permission: 'users.manage' } }, async () => ({
-    items: await identity.listUsers(pool),
+  app.get('/users', { config: { permission: 'users.manage' } }, async (request) => ({
+    items: await identity.listUsers(pool, authOf(request)),
   }));
 
   app.post('/users', { config: { permission: 'users.manage' } }, async (request, reply) => {
@@ -323,6 +333,7 @@ export async function identityRoutes(
     { config: { permission: 'users.manage' } },
     async (request) => {
       const params = parseInput(z.object({ userId: id }), request.params);
+      await identity.requireVisible(pool, authOf(request), params.userId);
       return {
         permissions: describePermissions(await loadEffectivePermissions(pool, params.userId)),
       };
@@ -352,8 +363,8 @@ export async function identityRoutes(
   );
 
   // ------------------------------------------------------------ users & roles screen (step 5.5)
-  app.get('/access/catalog', { config: { permission: 'users.manage' } }, async () =>
-    identity.accessCatalog(pool),
+  app.get('/access/catalog', { config: { permission: 'users.manage' } }, async (request) =>
+    identity.accessCatalog(pool, authOf(request)),
   );
 
   app.get(
@@ -361,6 +372,7 @@ export async function identityRoutes(
     { config: { permission: 'users.manage' } },
     async (request) => {
       const params = parseInput(z.object({ userId: id }), request.params);
+      await identity.requireVisible(pool, authOf(request), params.userId);
       return { items: await identity.listOverrides(pool, params.userId) };
     },
   );

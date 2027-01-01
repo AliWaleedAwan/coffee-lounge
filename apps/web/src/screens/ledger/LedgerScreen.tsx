@@ -67,6 +67,7 @@ const PROVIDERS: Record<Provider, string> = {
 };
 const TYPES: Record<string, string> = {
   sale_receipt: 'Sale',
+  tip: 'Tip',
   refund: 'Refund',
   purchase_payment: 'Purchase',
   expense: 'Expense',

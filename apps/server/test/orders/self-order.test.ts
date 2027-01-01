@@ -264,4 +264,34 @@ describe('order numbers', () => {
     expect((await order(null)).body['orderNo']).toBe('9000001');
     expect((await order(null)).body['orderNo']).toBe('9000002');
   });
+
+  it('a wrong number can be put right before it is used, but never onto a used one', async () => {
+    const used = Number((await order(null)).body['orderNo']);
+    expect((await setting('orders.next_number', 90_000_010)).status).toBe(200);
+    for (const taken of [used - 1, used])
+      expect((await setting('orders.next_number', taken)).status).toBe(400);
+    expect((await setting('orders.next_number', used + 1)).status).toBe(200);
+    expect((await order(null)).body['orderNo']).toBe(String(used + 1));
+  });
+
+  it('a change that is refused does not move the count', async () => {
+    const used = Number((await order(null)).body['orderNo']);
+    const stale = await staff('PATCH', '/settings/orders.next_number', {
+      value: used + 5_000,
+      expectedVersion: 1,
+    });
+    expect(stale.status).toBe(409);
+    expect((await order(null)).body['orderNo']).toBe(String(used + 1));
+  });
+
+  it('numbers from before, which began with the date, do not stand in the way', async () => {
+    const used = Number((await order(null)).body['orderNo']);
+    await fx.pool.query(
+      `INSERT INTO cl.dining_sessions (session_no, business_date, order_type, opened_via, opened_by_user_id, opened_at, status, closed_at, close_reason)
+       SELECT '31120023', '2026-12-31', 'takeaway', 'staff', min(id), '2026-12-31T10:00:00Z', 'cancelled', '2026-12-31T11:00:00Z', 'test'
+         FROM cl.users`,
+    );
+    expect((await setting('orders.next_number', 90_000_010)).status).toBe(200);
+    expect((await setting('orders.next_number', used + 1)).status).toBe(200);
+  });
 });

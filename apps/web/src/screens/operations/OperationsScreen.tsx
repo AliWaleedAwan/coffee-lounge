@@ -11,6 +11,8 @@ import { api, messageOf } from '../../api/client.ts';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
 import { rupees } from '../../order/cart.ts';
 import { Loading } from '../../components/Loading.tsx';
+import { permissionSet } from '../../auth/session.ts';
+import { useSignedIn } from '../Shell.tsx';
 import { clockFormat } from '../../branding/clock.ts';
 
 interface InboxItem {
@@ -60,6 +62,7 @@ export function OperationsScreen() {
   return (
     <>
       <h1>Live operations</h1>
+      <Shortcuts />
       {ops.isError ? (
         <div role="alert" className="banner banner-danger">
           {messageOf(ops.error)}
@@ -163,6 +166,27 @@ export function OperationsScreen() {
         </>
       )}
     </>
+  );
+}
+
+/** What the owner changes most, one press away (owner's request, Jan 2027). */
+function Shortcuts() {
+  const permissions = permissionSet(useSignedIn());
+  const links = [
+    { to: '/menu?new=item', label: 'Add a menu item', needs: 'menu.manage' },
+    { to: '/menu?new=category', label: 'Add a category', needs: 'menu.manage' },
+    { to: '/menu', label: 'Edit items and prices', needs: 'menu.manage' },
+    { to: '/settings#delivery', label: 'Delivery locations', needs: 'settings.manage' },
+  ].filter((l) => permissions.has(l.needs));
+  if (links.length === 0) return null;
+  return (
+    <nav className="row" aria-label="Shortcuts">
+      {links.map((l) => (
+        <Link key={l.label} className="btn btn-secondary" to={l.to}>
+          {l.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

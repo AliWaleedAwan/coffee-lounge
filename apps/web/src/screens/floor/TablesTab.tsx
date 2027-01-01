@@ -78,12 +78,15 @@ export function TablesTab() {
         <section className="card stack" aria-labelledby="self-order">
           <h2 id="self-order">Self-order screen</h2>
           <p>
-            On a tablet or PC on the shop’s Wi-Fi, open{' '}
-            <a href={tables.data.selfOrderUrl} target="_blank" rel="noreferrer">
-              {tables.data.selfOrderUrl}
-            </a>{' '}
-            and leave it open. Anyone can order there without a login: they choose where they sit
-            and the items, and both slips print.
+            On a tablet or PC on the shop’s Wi-Fi, open this address in its browser and leave it
+            open:
+          </p>
+          <p>
+            <strong className="self-order-address">{tables.data.selfOrderUrl}</strong>
+          </p>
+          <p>
+            Anyone can order there without a login: they choose where they sit and the items, and
+            both slips print.
           </p>
         </section>
       ) : null}

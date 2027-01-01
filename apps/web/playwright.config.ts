@@ -19,6 +19,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${String(PORT)}`,
     channel: 'chrome',
     headless: true,
+    // A name that is not this PC's own, so guest pages are as restricted as on a real phone.
+    launchOptions: { args: ['--host-resolver-rules=MAP shop.test 127.0.0.1'] },
     trace: 'retain-on-failure',
   },
   webServer: {

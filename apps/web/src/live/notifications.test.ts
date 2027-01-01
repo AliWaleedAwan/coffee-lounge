@@ -20,6 +20,8 @@ describe('the bell (Dec 2026)', () => {
     });
     expect(noticeFor(hint('round.escalated'))?.kind).toBe('urgent');
     expect(noticeFor(hint('alert.raised'))?.kind).toBe('alert');
+    // A waiter's or a guest's: the hint does not say which.
+    expect(noticeFor(hint('round.placed', ['session:3']))?.text).toBe('New order');
   });
 
   it('stays quiet for hints that only refresh screens, and counts each hint once', () => {

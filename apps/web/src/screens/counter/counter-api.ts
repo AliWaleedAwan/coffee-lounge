@@ -81,6 +81,8 @@ export interface Bill {
     amount: string;
     tendered: string | null;
     change: string | null;
+    /** For the staff, on top of the amount. */
+    tip: string | null;
     reference: string | null;
     receivedBy: string;
   }[];
@@ -122,6 +124,8 @@ export interface Shift {
   approvedAt: string | null;
   card: string;
   transfers: { jazzcash: string; easypaisa: string; bank: string };
+  /** The staff's money: cash tips lie in the till, the others came by card or transfer. */
+  tips: { cash: string; other: string };
 }
 
 export interface ShiftDetail extends Shift {

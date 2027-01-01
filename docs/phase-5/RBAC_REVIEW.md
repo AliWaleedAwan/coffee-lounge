@@ -35,7 +35,7 @@ Permissions in table 3.E that no route names are checked inside services (`inven
 
 <!-- generated:start (rbac-review.test.ts) -->
 
-### A. Every staff route (303)
+### A. Every staff route (306)
 
 Access: a permission key (checked before the handler, SEC-ALL), `session` (any logged-in user: their own data only), `device` (a registered device, before login), `public` (no device yet).
 
@@ -85,11 +85,13 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/deliveries/:id/dispatch` | `delivery.dispatch` |
 | POST | `/deliveries/:id/resolve` | `delivery.resolve_failed` |
 | POST | `/deliveries/:id/return` | `delivery.record_return` |
+| GET | `/delivery-locations` | `delivery.create` |
 | GET | `/demo` | device |
 | POST | `/demo/switch` | device |
 | POST | `/demo/wipe` | session |
 | GET | `/devices` | `devices.manage` |
 | POST | `/devices/:deviceId/revoke` | `devices.manage` |
+| GET | `/devices/addresses` | `devices.manage` |
 | POST | `/devices/register` | public |
 | POST | `/devices/register-this-pc` | public |
 | POST | `/devices/registration-codes` | `devices.manage` |
@@ -295,6 +297,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 | POST | `/sessions/:id/rounds` | `orders.create` |
 | POST | `/sessions/:id/transfer` | `sessions.transfer` |
 | POST | `/sessions/delivery` | `delivery.create` |
+| POST | `/sessions/service` | `orders.create` |
 | POST | `/sessions/takeaway` | `orders.create` |
 | GET | `/settings` | `settings.manage` |
 | PATCH | `/settings/:key` | `settings.manage` |

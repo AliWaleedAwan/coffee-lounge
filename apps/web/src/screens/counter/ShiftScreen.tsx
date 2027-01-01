@@ -98,6 +98,8 @@ function Figures({ shift }: { shift: ShiftDetail }) {
         <dd>{rupees(shift.cashSales)}</dd>
         <dt>Cash refunds</dt>
         <dd>− {rupees(shift.cashRefunds)}</dd>
+        <dt>Cash tips (for the staff)</dt>
+        <dd>{rupees(shift.tips.cash)}</dd>
         <dt>Paid in</dt>
         <dd>{rupees(shift.paidIn)}</dd>
         <dt>Paid out</dt>
@@ -115,6 +117,8 @@ function Figures({ shift }: { shift: ShiftDetail }) {
         <dd>{rupees(shift.transfers.easypaisa)}</dd>
         <dt>Bank transfer</dt>
         <dd>{rupees(shift.transfers.bank)}</dd>
+        <dt>Tips by card or transfer (for the staff)</dt>
+        <dd>{rupees(shift.tips.other)}</dd>
       </dl>
       {shift.movements.length > 0 ? (
         <>

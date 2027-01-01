@@ -90,6 +90,7 @@ const { customer, staff } = buildApps(
         health,
         guestBaseUrl: config.GUEST_BASE_URL,
         customerPort: config.CUSTOMER_PORT,
+        staffPort: config.STAFF_PORT,
         filesDir: config.FILES_DIR ?? DEV_FILES_DIR,
         mail: { keyFile: config.MAIL_KEY_FILE ?? DEV_MAIL_KEY_FILE },
       }),

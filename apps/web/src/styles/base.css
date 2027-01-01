@@ -142,14 +142,15 @@ a {
 .field select {
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-field, var(--border-subtle));
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text-primary);
   font: inherit;
 }
 
-.field input[aria-invalid='true'] {
+.field input[aria-invalid='true'],
+.field select[aria-invalid='true'] {
   border-color: var(--danger-text);
 }
 
@@ -1576,22 +1577,27 @@ kbd {
 }
 
 /* ---------------------------------------------------------------- the cashier's till (Dec 2026)
-   One screen, nothing to scroll for: the page never scrolls; long lists scroll inside their own
-   box. Columns shrink with the screen (1280 × 720 and up). */
+   One screen, nothing to scroll for: the order on the left, narrow, and the whole menu beside
+   it, its boxes sized by menu-fit.ts (Jan 2027). Only a long order scrolls, in its own box. */
 .shell-till {
   height: 100vh;
   min-height: 0;
   overflow: hidden;
 }
 .shell-till .topbar {
-  padding: var(--space-2) var(--space-4);
+  padding: 2px var(--space-3);
+}
+.shell-till .topbar .btn {
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  font-size: 0.9rem;
 }
 .shell-till .shell-body {
   grid-template-columns: 1fr;
   overflow: hidden;
 }
 .shell-till .main {
-  padding: var(--space-2) var(--space-3);
+  padding: 4px;
   gap: 0;
   overflow: hidden;
 }
@@ -1625,20 +1631,46 @@ kbd {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 31fr) minmax(0, 51fr) minmax(200px, 18fr);
+  grid-template-columns: clamp(250px, 21vw, 330px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    'head head head'
-    'order items side'
-    'bar bar bar';
-  gap: var(--space-2);
+    'head head'
+    'order items'
+    'bar bar';
+  gap: 0 4px;
+}
+/* Messages lie over the foot of the order, so the menu never changes size under the finger. */
+.pos-notes {
+  grid-area: order;
+  align-self: end;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px;
+  max-height: 60%;
+  overflow: auto;
+}
+.pos-notes .banner {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.9rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+.pos .btn:not(.btn-lg) {
+  min-height: 36px;
+  padding-inline: var(--space-3);
+  font-size: 0.9rem;
 }
 .pos-head {
   grid-area: head;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 3px var(--space-3);
   background: var(--brand-primary);
   color: #fff;
   border-radius: 10px;
@@ -1650,31 +1682,73 @@ kbd {
 .pos-order-name,
 .pos-clock {
   display: flex;
-  flex-direction: column;
-  line-height: 1.2;
+  align-items: baseline;
+  gap: var(--space-2);
+  white-space: nowrap;
 }
 .pos-order-no strong {
-  font-size: 1.5rem;
+  font-size: 1.35rem;
   letter-spacing: 0.04em;
 }
 .pos-order-name {
-  flex: 1;
   min-width: 0;
-}
-.pos-clock {
-  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pos-clock strong {
-  font-size: 1.35rem;
   font-variant-numeric: tabular-nums;
+}
+.pos-types {
+  display: flex;
+  border: 2px solid #fff;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pos-types button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.pos-types button[aria-pressed='true'] {
+  color: var(--brand-primary);
+  background: #fff;
+}
+.pos-types button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -5px;
+}
+.pos-types button[aria-pressed='true']:focus-visible {
+  outline-color: var(--brand-primary);
+}
+.pos-location .field,
+.pos-location .location-pick .field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* The list opens in full; its search box would not fit the header. */
+.pos-location .select-search {
+  display: none;
+}
+.pos-location .field label {
+  color: #fff;
+}
+.pos-location select {
+  min-height: 32px;
+  padding-block: 0;
 }
 .pos-head .btn-primary {
   background: #fff;
   color: var(--brand-primary);
 }
 .pos-order,
-.pos-items,
-.pos-side {
+.pos-items {
   min-height: 0;
   min-width: 0;
   display: flex;
@@ -1683,17 +1757,20 @@ kbd {
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  padding: var(--space-2);
+  padding: 4px;
 }
 .pos-order {
   grid-area: order;
 }
-.pos-items {
+.pos-board {
   grid-area: items;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-.pos-side {
-  grid-area: side;
-  overflow: hidden;
+.pos-items {
+  flex: 1;
 }
 .pos-search {
   width: 100%;
@@ -1719,13 +1796,22 @@ kbd {
   top: 0;
   z-index: 1;
 }
-.pos-lines td {
-  padding-block: 4px;
+.pos-lines table.data th,
+.pos-lines table.data td {
+  padding: 3px 4px;
+  font-size: 0.85rem;
+  line-height: 1.2;
   vertical-align: middle;
 }
-.pos-lines .chip {
-  margin-left: 6px;
-  font-size: 0.7rem;
+.pos-lines td:first-child {
+  overflow-wrap: anywhere;
+}
+.pos-lines .muted {
+  font-size: 0.75rem;
+}
+.pos .pos-lines .btn-inline {
+  min-width: 26px;
+  padding: 0 2px;
 }
 .pos-line-new {
   background: color-mix(in srgb, var(--brand-primary) 7%, transparent);
@@ -1733,48 +1819,105 @@ kbd {
 .pos-qty {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
 }
-.pos-qty .btn {
-  min-width: 30px;
-  min-height: 30px;
+.pos .pos-qty .btn {
+  min-width: 26px;
+  min-height: 28px;
   padding: 0;
 }
 .pos-empty {
   padding: var(--space-4);
   text-align: center;
 }
-.pos-items-title,
-.pos-side h2 {
+.pos-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.pos-items-head h2 {
   margin: 0;
   font-size: 1rem;
 }
+/* One category, or what a search found: larger boxes. */
 .pos-grid {
+  --tile-height: 60px;
+  --tile-font: 14px;
+
   flex: 1;
   min-height: 0;
   overflow: auto;
   display: grid;
-  /* Compact, so the whole menu fits one screen like the shop's old till. */
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-  grid-auto-rows: min-content;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  grid-auto-rows: var(--tile-height);
   gap: 4px;
   align-content: start;
 }
-.pos-tile {
-  position: relative;
+/* The whole menu: rows of category columns, sized by menu-fit.ts (gaps: GAP, heading: HEADING). */
+.pos-menu {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 2px;
-  min-height: 36px;
-  padding: 3px 5px;
+}
+.pos-menu-scrolls {
+  overflow: hidden auto;
+}
+.pos-menu-row,
+.pos-menu-group {
+  display: grid;
+  gap: 2px;
+}
+.pos-menu-row {
+  flex: none;
+  padding-bottom: 2px;
+}
+.pos-menu-group {
+  min-width: 0;
+  grid-template-rows: 22px;
+  grid-auto-rows: var(--tile-height);
+  align-content: start;
+}
+.pos-menu-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--brand-primary);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pos-menu-name:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+.pos-tile {
+  min-width: 0;
+  min-height: 0;
+  height: var(--tile-height);
+  padding: 0 3px;
+  overflow: hidden;
   text-align: left;
   font: inherit;
-  font-size: 0.75rem;
-  line-height: 1.15;
+  font-size: var(--tile-font);
+  line-height: 0.98;
   background: var(--surface-base);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: 5px;
   cursor: pointer;
 }
 .pos-tile:hover:not(:disabled) {
@@ -1784,74 +1927,45 @@ kbd {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.pos-tile-name {
+.pos-tile-text {
+  display: block;
+  height: 100%;
+  overflow: hidden;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* Keeps the price in the bottom corner, with the name around it. */
+.pos-tile-text::before {
+  content: '';
+  float: right;
+  width: 0;
+  height: calc(100% - 0.84em);
+}
 .pos-tile-price {
+  float: right;
+  clear: right;
+  height: 0.84em;
+  line-height: 0.84;
+  padding-left: 3px;
   color: var(--brand-primary);
-  font-weight: 600;
-}
-/* A category's name sits in the flow as a label tile, so the menu packs tightly. */
-.pos-group {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  margin: 0;
-  padding: 3px 5px;
-  font-size: 0.7rem;
-  text-align: center;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #fff;
-  background: var(--brand-primary);
-  border-radius: 8px;
-}
-/* The rows share the panel's height, so every category shows without scrolling. */
-.pos-cats {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-auto-rows: minmax(0, 40px);
-  gap: 3px;
-}
-.pos-cat {
-  min-width: 0;
-  min-height: 0;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 700;
   white-space: nowrap;
-  font: inherit;
-  font-size: 0.78rem;
-  line-height: 1.1;
-  text-align: left;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: var(--surface-base);
-  cursor: pointer;
-}
-.pos-cat[aria-pressed='true'] {
-  background: var(--brand-primary);
-  border-color: var(--brand-primary);
-  color: #fff;
-  font-weight: 600;
 }
 .pos-bar {
   grid-area: bar;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-2) var(--space-3);
+  gap: 4px var(--space-3);
+  margin-top: 4px;
+  padding: 4px var(--space-3);
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
 }
 .pos-figures {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-3);
   margin: 0;
 }
 .pos-figures > div {
@@ -1864,25 +1978,29 @@ kbd {
 }
 .pos-figures dd {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .pos-payable {
   color: var(--brand-primary);
-  font-size: 1.4rem !important;
+  font-size: 1.2rem !important;
 }
 .pos-short {
   color: #b42318;
   font-weight: 700;
 }
 .pos-input {
-  width: 96px;
-  padding: 4px 8px;
+  width: 84px;
+  padding: 1px 6px;
   font: inherit;
   font-weight: 700;
   border: 2px solid var(--border-subtle);
   border-radius: 6px;
+}
+.pos-input-small {
+  width: 60px;
 }
 .pos-input[aria-invalid='true'] {
   border-color: #b42318;
@@ -1890,7 +2008,7 @@ kbd {
 .pos-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 4px;
   align-items: center;
   flex: 1;
   justify-content: flex-end;
@@ -1898,12 +2016,10 @@ kbd {
 .pos-pending-btn {
   position: relative;
 }
-.pos-complete {
-  min-width: 220px;
-}
-.pos-message {
-  flex-basis: 100%;
-  margin: 0;
+.pos .pos-complete {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  font-size: 1rem;
 }
 .pos-dialog-back {
   position: fixed;
@@ -1931,14 +2047,6 @@ kbd {
 .pos-pending-actions {
   flex-wrap: nowrap;
   gap: 6px;
-}
-@media (max-width: 1100px) {
-  .pos {
-    grid-template-columns: minmax(280px, 1fr) minmax(0, 1fr) 200px;
-  }
-  .pos-figures {
-    gap: var(--space-3);
-  }
 }
 .pos-lines .num {
   white-space: nowrap;
@@ -2050,16 +2158,9 @@ kbd {
 
 /* An order from a phone or tablet, on the till. */
 .pos-notice {
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 30;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-width: min(560px, 92vw);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  gap: var(--space-2);
 }
 .place-filter {
   display: flex;
@@ -2103,6 +2204,10 @@ kbd {
 }
 
 /* The shop's own order screen (Jan 2027): large buttons, the menu beside the order. */
+/* Boxes anyone can find at a glance: 3.7:1 on the page, 4:1 on white. */
+.guest.self-order {
+  --border-field: #8a7d73;
+}
 .guest.self-order .main {
   max-width: 1200px;
   width: 100%;
@@ -2130,8 +2235,37 @@ kbd {
   margin: var(--space-6) auto;
   text-align: center;
 }
+.self-order-asking {
+  position: fixed;
+  inset: auto var(--space-4) var(--space-4);
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--warning-tint);
+  color: var(--warning-text);
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 4px 24px rgb(0 0 0 / 25%);
+}
+.self-order-asking p {
+  margin: 0;
+}
+.self-order-address {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .self-order-number {
   font-size: 4rem;
   font-weight: 600;
   line-height: 1.1;
+}
+
+/* Settings opened from a shortcut: the group shows below the sticky section links. */
+fieldset[id] {
+  scroll-margin-top: 90px;
 }

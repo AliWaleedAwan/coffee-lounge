@@ -543,7 +543,7 @@ CREATE TABLE cl.dining_sessions (                              -- (M) one per vi
   close_reason          text,
   business_date         date NOT NULL,                        -- business date of opening
   pii_redacted_at       timestamptz,                          -- D-25
-  CHECK ((order_type = 'dine_in') = (table_id IS NOT NULL)),
+  CHECK (table_id IS NULL OR order_type = 'dine_in'),         -- service has no table (0047)
   CHECK ((status IN ('settled','cancelled')) = (closed_at IS NOT NULL)),
   CHECK ((opened_via = 'staff') = (opened_by_user_id IS NOT NULL))
 );
@@ -1042,7 +1042,7 @@ CREATE TABLE cl.expense_categories (                           -- (M)
 CREATE TABLE cl.ledger_entries (                               -- (A)
   id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   entry_no          text   NOT NULL UNIQUE,
-  entry_type        text   NOT NULL CHECK (entry_type IN ('sale_receipt','refund','purchase_payment','expense',
+  entry_type        text   NOT NULL CHECK (entry_type IN ('sale_receipt','tip','refund','purchase_payment','expense',
                                                            'cash_in','cash_out','adjustment','reversal')),
   direction         text   NOT NULL CHECK (direction IN ('in','out')),
   amount            cl.amount NOT NULL CHECK (amount > 0),
@@ -1289,6 +1289,7 @@ Transaction contents for submit, accept (with the D-07 scope check), Picked up, 
 | 1 Nov 2026 | 0032 | The owner may give any permission: triggers `role_permissions_check` and `user_permission_overrides_check` removed, overriding RBAC.md's ✕ and 🔒; policy rows stay as advice, and the service lets only an owner grant those. `assets.categories` extended. `cl.demo_state` and `cl.wipe_demo_data()` (docs/phase-8/DEMO.md). |
 | 31 Dec 2026 | 0045 | New `report_month_days (file, business_date, amounts jsonb, is_final, written_at)`, one row per day written in a day-wise Excel file; settings `reports.sale_folder` and `reports.purchase_folder` | Owner's request: a click reads only unfinished days, and a lost file is filled again (FINANCE_REPORTING.md §8.1). A copy of figures, not their source |
 | 1 Jan 2027 | 0046 | New sequence `order_numbers` (order numbers: one count, no date). `order_rounds`: an accepted guest round may have no `decided_by`. `qr_entry_points.kind` adds `self_order`; `print_jobs.document_type` adds `order_slip` (the customer's slip, `document_id` = the round's id). Settings `orders.next_number`, `orders.guest_approval`, `printing.slip_style` | Owner's requests: order without a login, two slips for each order, numbers without a date. Earlier orders keep the numbers they have |
+| 2 Jan 2027 | 0047 | `dining_sessions`: a dine-in order may have no table (`session_table_is_dine_in`). New append-only `tips (payment_id, amount)`; `ledger_entries.entry_type` adds `tip`, posted by triggers on a tip and on a corrected payment method; `cash_shift_figures` counts cash tips in the expected cash and adds `cash_tips`, `other_tips`. Setting `delivery.locations` | Owner's requests: service orders and deliveries at the till, tips apart from sales |
 
 ## 16. Open points for review R1
 

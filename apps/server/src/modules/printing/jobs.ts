@@ -158,7 +158,7 @@ const shopTemplate = z.object({
   phone: z.string().nullable(),
 });
 
-const PLACE = { dine_in: 'Table', takeaway: 'Takeaway', delivery: 'Delivery' } as const;
+const PLACE = { dine_in: 'Dine-in', takeaway: 'Takeaway', delivery: 'Delivery' } as const;
 
 interface SlipHead {
   session_no: string;

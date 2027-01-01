@@ -126,7 +126,7 @@ Paths are inside `apps/web/src/`.
 | One table's orders | `/sessions/:id` | `screens/session/SessionScreen.tsx` | Add items, change the location, cancel items |
 | Approvals | `/approvals` | `screens/approvals/ApprovalsScreen.tsx` | Accept or decline guest orders |
 | Pickup (kitchen) | `/pickup` | `screens/pickup/PickupScreen.tsx` | Start, Ready, Picked up |
-| **Cashier's till** | `/pos` | `screens/pos/PosScreen.tsx` | Items, categories, discount, pending orders, payment |
+| **Cashier's till** | `/pos` | `screens/pos/PosScreen.tsx` | The whole menu on one screen (`menu-fit.ts` sizes the boxes), takeaway, service and delivery orders, discount, tip, payment, pending and paid orders |
 | Bills & payments | `/counter` | `screens/counter/CounterScreen.tsx` | Open bills, split payment, discounts |
 | Cash shift | `/counter/shift` | `screens/counter/ShiftScreen.tsx` | Open, count and close the drawer |
 | Refunds | `/counter/refunds` | `screens/counter/RefundsScreen.tsx` | Ask for, approve and pay refunds |
@@ -153,7 +153,9 @@ The addresses are set in `app/App.tsx`; the menu and who sees each entry in `nav
 
 ### Guest
 
-The order screen in the shop (`/self-order`) is `guest/SelfOrder.tsx`.
+The order screen in the shop (`/self-order`) is `guest/SelfOrder.tsx`. Guest pages open over plain HTTP,
+where browsers leave out features such as `crypto.randomUUID`: use `newId()` (`api/new-id.ts`), and open
+them in browser tests through `fromAnotherDevice()`.
 
 The whole guest page is `guest/GuestApp.tsx` (its requests are in `guest/api.ts`). The menu list,
 the item window and the cart are shared with the waiters: `order/Composer.tsx`.
@@ -276,6 +278,7 @@ change the database, add the next number.
 | 0044 | The shop's locations also where the list had been changed |
 | 0045 | Day-wise Excel files: their folders and the rows written |
 | 0046 | Order numbers without a date; the order screen; the customer's slip |
+| 0047 | Service orders without a table; delivery locations; tips |
 
 Money is stored as exact decimals, never as floating-point numbers. Use `Decimal` and `money` from
 `@cl/shared`. Every table is explained in [DATABASE.md](DATABASE.md).

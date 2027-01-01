@@ -43,6 +43,7 @@ export interface StaffRouteDeps {
   /** Base of the QR links (`http://<shop address>:8080`); default: this PC's LAN address. */
   guestBaseUrl?: string | undefined;
   customerPort?: number | undefined;
+  staffPort?: number | undefined;
   /** Where attached bills are kept (FILES_DIR). */
   filesDir: string;
   /** The mailbox key (MAIL_KEY_FILE) and, in tests, the test mail server's TLS trust. */
@@ -58,6 +59,7 @@ export async function registerStaffRoutes(
     secureCookies: deps.secureCookies,
     guestBaseUrl: deps.guestBaseUrl,
     customerPort: deps.customerPort,
+    staffPort: deps.staffPort,
   });
   await liveRoutes(app, { pool: deps.pool, hub: deps.hub, ...deps.live });
   await systemRoutes(app, {

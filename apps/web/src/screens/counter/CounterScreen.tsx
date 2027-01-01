@@ -30,16 +30,20 @@ import { TakeawayQueue } from './TakeawayQueue.tsx';
 import { PaymentPanel, type Method } from './PaymentPanel.tsx';
 import { approve, useCommand } from './useCommand.ts';
 import { Loading } from '../../components/Loading.tsx';
-import { withLocation } from '../../components/Locations.tsx';
+import { typeName, withLocation } from '../../components/Locations.tsx';
 
 const where = (b: {
+  orderType: string;
   tableName: string | null;
   customerName: string | null;
   sessionNo: string;
   location?: string | null;
 }) =>
   withLocation(
-    b.tableName ?? (b.customerName ? `Takeaway · ${b.customerName}` : `Takeaway ${b.sessionNo}`),
+    b.tableName ??
+      (b.customerName
+        ? `${typeName(b.orderType)} · ${b.customerName}`
+        : `${typeName(b.orderType)} ${b.sessionNo}`),
     b.location,
   );
 
@@ -499,6 +503,7 @@ function BillPanel({
                   ? 'Card'
                   : (p.provider ?? 'Transfer')}{' '}
               {rupees(p.amount)}
+              {p.tip ? ` · tip ${rupees(p.tip)}` : ''}
               {p.reference ? ` · ref ${p.reference}` : ''}
               {p.change ? ` · change ${rupees(p.change)}` : ''} · {p.receivedBy}
             </li>

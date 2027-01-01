@@ -70,7 +70,7 @@ const plain = (text: string) =>
       .toLowerCase()
       .replace(/['’]/g, '')
       .replace(/[^\p{L}\p{N}]+/gu, ' '),
-  );
+  ) || tidy(text); // a name of signs only
 /** The shop's headings for categories that carry another name on the menu. */
 const ALSO: Record<string, string> = {
   gaming: 'game',
@@ -344,7 +344,7 @@ function draw(
       const style = c < tail ? look.day : (look.tailDays[c - tail] ?? look.day);
       const was = kept?.get(c < tail ? c : c - tail + (old?.tail ?? 0));
       return was && (c >= tail || c - 2 < (old?.headings.length ?? 0))
-        ? { style, value: was.value, kind: was.kind }
+        ? { style: was.style, value: was.value, kind: was.kind }
         : { style, value: null, kind: 'number' };
     });
   }
@@ -358,6 +358,25 @@ function draw(
         },
   );
   row(SIGN_ROW, look.rowAttributes.sign, (c) => text(look.sign, c === 1 ? look.signature : null));
+  // What people wrote beside the table, below it, or along the signature.
+  const oldLast = last - tail + (old?.tail ?? 0);
+  let signed = false;
+  for (const [r, { attributes, cells }] of old?.rows ?? []) {
+    const below = r - (old?.totalRow ?? 0);
+    const to = below >= 0 ? TOTAL_ROW + below : r;
+    for (const [c, cell] of cells) {
+      if (cell.value === null || (c <= oldLast && (below < 1 || (below === 1 && c === 1))))
+        continue;
+      const into = rows.get(to) ?? { attributes, cells: new Map<number, Cell>() };
+      rows.set(to, into);
+      into.cells.set(c <= oldLast ? c : c + last - oldLast, {
+        style: cell.style,
+        value: cell.value,
+        kind: cell.kind,
+      });
+      if (to === SIGN_ROW) signed = true;
+    }
+  }
   const at = (c: number, r: number) => `${columnName(c)}${String(r)}`;
   return sheetXml({
     rows,
@@ -367,7 +386,7 @@ function draw(
     merges: [
       ...(half > 1 ? [`${at(1, 1)}:${at(half, 1)}`] : []),
       ...(last > half + 1 ? [`${at(half + 1, 1)}:${at(last, 1)}`] : []),
-      `${at(1, SIGN_ROW)}:${at(last, SIGN_ROW)}`,
+      ...(signed ? [] : [`${at(1, SIGN_ROW)}:${at(last, SIGN_ROW)}`]),
     ],
     page: look.page,
   });
@@ -400,19 +419,20 @@ const findMonth = (book: Book, month: string) =>
 
 /**
  * Writes days of one month into the workbook, adding the month's sheet in front when it is not
- * there and a column for each name that has none. Returns the sheet and the days left alone
- * because someone filled them in by hand.
+ * there, and a column for each name that has none: those the file always has and the days'.
+ * Returns the sheet and the days left alone because someone filled them in by hand.
  */
 export function writeDays(
   book: Book,
   m: MonthBook,
   month: string,
   days: readonly DayToWrite[],
-  /** Columns a first sheet starts with, in order. */
-  startWith: readonly string[] = [],
+  /** Columns the sheet has even without a figure, in order. */
+  always: readonly string[] = [],
 ): { sheet: Sheet; kept: string[] } {
   let sheet = findMonth(book, month);
   let layout = sheet ? layoutOf(book, m.kind, sheet) : null;
+  let earlierHeadings: readonly string[] | null = null;
   if (sheet && !layout) {
     throw new AppError(
       'VALIDATION_FAILED',
@@ -420,14 +440,23 @@ export function writeDays(
     );
   }
 
-  const wanted = days.flatMap((d) =>
-    Object.entries(d.now.columns)
-      .filter(([, v]) => !isZero(v))
-      .map(([name]) => name),
-  );
+  const wanted = [
+    ...always,
+    ...days.flatMap((d) =>
+      Object.entries(d.now.columns)
+        .filter(([, v]) => !isZero(v))
+        .map(([name]) => name),
+    ),
+  ];
   const withNew = (headings: readonly string[], names: readonly string[]) => {
     const all = [...headings];
-    for (const name of names) if (matcher(m, all)(name) === null) all.push(tidy(name));
+    const live = new Set(always.map(plain));
+    for (const name of names) {
+      const i = matcher(m, all)(name);
+      const under = plain(all[i ?? -1] ?? '');
+      // A heading with nearly the same name will do, unless it is another category's own.
+      if (i === null || (under !== plain(name) && live.has(under))) all.push(tidy(name));
+    }
     return all;
   };
 
@@ -447,19 +476,32 @@ export function writeDays(
       if (l) break;
     }
     const look = model ? lookOf(book, model.sheet, model.layout, m) : freshLook(book, m);
-    const headings = withNew(model?.layout.headings ?? startWith, wanted);
+    const headings = withNew(model?.layout.headings ?? [], wanted);
     const newest = book.sheets().every((s) => (monthOfSheet(s.name) ?? '') < month);
     sheet = book.add(sheetNameOf(m, month), draw(m, month, look, headings, null), newest);
   } else {
+    earlierHeadings = layout.headings;
     const headings = withNew(layout.headings, wanted);
-    if (headings.length > layout.headings.length)
-      book.setXml(sheet, draw(m, month, lookOf(book, sheet, layout, m), headings, layout));
+    if (headings.length > layout.headings.length) {
+      // Pictures and comments are kept in files of their own, which the sheet names at its end.
+      const xml = book.xml(sheet);
+      const attached = ['drawing', 'legacyDrawing'].map(
+        (tag) => new RegExp(`<${tag}\\s[^>]*/>`).exec(xml)?.[0] ?? '',
+      );
+      const drawn = draw(m, month, lookOf(book, sheet, layout, m), headings, layout);
+      book.setXml(
+        sheet,
+        drawn.replace('</worksheet>', () => `${attached.join('')}</worksheet>`),
+      );
+    }
   }
   layout = layoutOf(book, m.kind, sheet);
   if (!layout) throw new Error('the month sheet cannot be read back');
 
   const kept: string[] = [];
   const match = matcher(m, layout.headings);
+  // What was written before went under the headings there were then; new ones come after them.
+  const matchBefore = matcher(m, earlierHeadings ?? layout.headings);
   const { rows, tail, headings } = layout;
   for (const d of days) {
     const r = rowOfDay(layout, d.date);
@@ -481,7 +523,7 @@ export function writeDays(
       continue;
     }
     const now = placed(match, d.now);
-    const before = placed(match, d.before);
+    const before = placed(matchBefore, d.before);
     const put = (c: number, value: Decimal, last: Decimal | undefined) => {
       const cell = cells.get(c);
       const there = amount(cell);

@@ -171,7 +171,7 @@ Removes services and program files. **Keeps** `C:\ProgramData\CoffeeLounge` (dat
 | Certificates | Shop root CA (10 years, P-256, encrypted key) and server certificate for the shop address and `127.0.0.1`; the CA key and certificate go to `-CaExportDir` (the owner's USB key) and the CA key is deleted from the PC. The passphrase is typed, or passed to unattended runs in an environment variable (PowerShell 5.1 garbles piped stdin) |
 | Services | WinSW wrappers `coffeelounge-api` / `-worker`: automatic (delayed), depend on PostgreSQL, own virtual accounts (`NT SERVICE\…`), recovery 5 s / 10 s / 30 s with reset after 1 day, stop with Ctrl+C (Node shuts down cleanly), daily log files |
 | Permissions | `config` (secrets, TLS key) readable by SYSTEM, Administrators and the two service accounts only; `logs` and `files` writable by the services; `desktop` settings readable by Users |
-| Firewall | 8080 and 8443 inbound from the local subnet, private profile only |
+| Firewall | 8080 and 8443 inbound from the local subnet only, on any network profile |
 | Host settings | H-4, H-5, H-12, H-15 and the Defender exclusion (H-13), skippable with `-SkipHostSettings` (test machines) |
 | Counter app settings | `desktop\desktop.json` and the public root certificate (§10) |
 | Health | Waits for `/health/ready` on 8443 (trusting only the shop root) and 8080; on a first interactive install, creates the owner account |

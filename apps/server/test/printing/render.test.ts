@@ -215,6 +215,17 @@ describe('the two slips of an order (AT-83, AT-99; owner, Jan 2027)', () => {
       expect([...bytes.subarray(i)]).toEqual([0x1b, 0x4a, 80, 0x1d, 0x56, 66, 3]); // white paper, the cut
     });
 
+    it('prints plain text when a font is damaged', () => {
+      const broken: OutlineFont = {
+        unitsPerEm: 1000,
+        glyphsForString: () => {
+          throw new RangeError('Offset is outside the bounds of the DataView');
+        },
+      };
+      const damaged = { regular: broken, bold: broken, title: broken };
+      expect(renderSlip(slip, options, 'picture', damaged)).toEqual(text(slip));
+    });
+
     it('is longer for more items, and never wider than the paper', () => {
       const one = drawSlip({ ...slip, lines: slip.lines.slice(1, 2) }, options, fonts);
       expect(drawSlip(slip, options, fonts).height).toBeGreaterThan(one.height);
@@ -254,6 +265,14 @@ describe('receipt (AT-84)', () => {
     for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(48);
   });
 
+  it('a tip stands under the total, which stays the bill’s', () => {
+    const text = golden(
+      'receipt-tip',
+      renderReceipt({ ...receipt, tip: '100.00', change: null }, options),
+    );
+    expect(text).toMatch(/^TOTAL +Rs 4,995\.00\nTip +100\.00\nCash/m);
+  });
+
   it('a reprint is labelled', () => {
     const text = golden('receipt-reprint', renderReceipt(receipt, { ...options, copyNo: 3 }));
     expect(text.split('\n')[0]).toBe('*** REPRINT #3 ***');
@@ -278,6 +297,7 @@ const shift: ShiftReportData = {
   varianceReason: 'Change given twice to table 4, guest returned only part of it',
   approvedBy: 'Sara',
   status: 'approved',
+  tips: { cash: '0.00', other: '0.00' },
   card: '28450.00',
   transfers: [
     { label: 'JazzCash', amount: '6300.00' },
@@ -292,6 +312,15 @@ describe('cash shift report (step 3.8)', () => {
     const text = golden('shift-report', renderShiftReport(shift, options));
     expect(text).toContain('Variance approved by Sara.');
     for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(48);
+  });
+
+  it('tips are the staff’s: cash in the till, the others beside the slips', () => {
+    const text = golden(
+      'shift-report-tips',
+      renderShiftReport({ ...shift, tips: { cash: '300.00', other: '150.00' } }, options),
+    );
+    expect(text).toMatch(/^Cash tips \(staff\) +300\.00$/m);
+    expect(text).toMatch(/^Tips by card or transfer +150\.00$/m);
   });
 });
 

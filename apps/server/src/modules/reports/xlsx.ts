@@ -209,6 +209,15 @@ export function dayEndXlsx(d: DayEnd, shopName: string): Buffer {
     ],
     d.payments.map((p) => [p.method, p.payments, p.taken, p.refunded, p.collected]),
   );
+  if (d.tips && Number(d.tips) !== 0)
+    table(
+      'Tips',
+      [
+        ['What', 'text'],
+        ['Rs', 'money'],
+      ],
+      [['Tips for the staff (not sales)', d.tips]],
+    );
   table(
     'Still open when the day ended',
     [

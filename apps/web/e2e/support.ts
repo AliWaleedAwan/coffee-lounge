@@ -16,6 +16,12 @@ export function shop(): ShopState {
   ) as ShopState;
 }
 
+/**
+ * A guest's address as a phone or tablet sees it. Browsers trust 127.0.0.1 like HTTPS, but not the
+ * shop's address, where they leave out features such as crypto.randomUUID (v1.0.23 was blank there).
+ */
+export const fromAnotherDevice = (url: string): string => url.replace('//127.0.0.1', '//shop.test');
+
 /** AT-86: no serious or critical WCAG 2.1 A/AA violations on the screen. */
 export async function expectAccessible(page: Page, screen: string): Promise<void> {
   const result = await new AxeBuilder({ page })

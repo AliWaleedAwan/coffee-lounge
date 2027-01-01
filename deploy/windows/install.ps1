@@ -575,10 +575,12 @@ if (-not $updaterRunning) {
 Write-Step 'Updater: checks for a new version every 6 hours; installs only when the owner asks'
 
 # ------------------------------------------------------------------ 8. firewall (H-3)
+# On any network profile: Windows often calls the shop's Wi-Fi "public", and then no phone could
+# open the app (owner's request, Jan 2027). Only devices on the same network get through.
 Get-NetFirewallRule -DisplayName 'CoffeeLounge *' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName 'CoffeeLounge Customer' -Direction Inbound -Protocol TCP -LocalPort 8080 -RemoteAddress LocalSubnet -Profile Private -Action Allow | Out-Null
-New-NetFirewallRule -DisplayName 'CoffeeLounge Staff' -Direction Inbound -Protocol TCP -LocalPort 8443 -RemoteAddress LocalSubnet -Profile Private -Action Allow | Out-Null
-Write-Step 'Firewall: 8080 and 8443 open to the local subnet on private networks only'
+New-NetFirewallRule -DisplayName 'CoffeeLounge Customer' -Direction Inbound -Protocol TCP -LocalPort 8080 -RemoteAddress LocalSubnet -Profile Any -Action Allow | Out-Null
+New-NetFirewallRule -DisplayName 'CoffeeLounge Staff' -Direction Inbound -Protocol TCP -LocalPort 8443 -RemoteAddress LocalSubnet -Profile Any -Action Allow | Out-Null
+Write-Step 'Firewall: 8080 and 8443 open to the local subnet only'
 
 # ------------------------------------------------------------------ 9. host settings (H-4, H-5, H-12, H-13, H-15)
 if (-not $SkipHostSettings) {

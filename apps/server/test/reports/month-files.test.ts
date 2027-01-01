@@ -133,6 +133,41 @@ describe('the day-wise files', () => {
     }
   });
 
+  it('list every category in use, also one added later and without a figure', async () => {
+    const made = [
+      await call(owner, 'POST', '/menu/categories', { name: 'MF desserts' }),
+      await call(owner, 'POST', '/inventory/items', {
+        sku: 'MF-CHEESE',
+        name: 'MF cheese',
+        category: 'Dairy',
+        baseUom: 'g',
+      }),
+    ];
+    for (const res of made) expect(res.statusCode, res.body).toBe(201);
+    await update('category-sale');
+    expect(await row('category-sale', day)).toMatchObject({
+      'MF menu': '1800',
+      'MF desserts': '0',
+    });
+    await update('category-purchase');
+    expect(await row('category-purchase', day)).toMatchObject({ Mixed: '300', Dairy: '0' });
+
+    const listed = async (key: string, filter = '') => {
+      const res = await call(owner, 'GET', `/reports/${key}?from=${day}&to=${day}${filter}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<{ rows: Body[] }>().rows.map((r) => r['category']);
+    };
+    expect(await listed('sales-by-category')).toEqual(['MF menu', 'MF desserts']);
+    expect(await listed('purchases-by-category')).toEqual(['Mixed', 'Dairy']);
+    expect(await listed('purchases-by-category', '&stockCategory=dairy')).toEqual(['Dairy']);
+    const mixed = await call(
+      owner,
+      'GET',
+      `/reports/purchases-by-category?from=${day}&to=${day}&stockCategory=Mixed`,
+    );
+    expect((mixed.json<Body>()['totals'] as Body)['cost']).toBe('300.00');
+  });
+
   it('two presses at once both succeed and leave one good file', async () => {
     const both = await Promise.all([update('category-sale'), update('category-sale')]);
     expect(both.map((b) => b.written)).toEqual([[day], [day]]);

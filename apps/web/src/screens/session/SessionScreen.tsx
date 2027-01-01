@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api, messageOf } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
-import { SessionLocation } from '../../components/Locations.tsx';
+import { SessionLocation, typeName } from '../../components/Locations.tsx';
 import { rupees } from '../../order/cart.ts';
 import { OrderPad } from '../../order/OrderPad.tsx';
 import { RoundList, type Round } from '../../order/RoundList.tsx';
@@ -51,11 +51,7 @@ export function SessionScreen() {
         )}
         {canBill ? <Link to={`/counter?session=${sessionId}`}>Bill and payment →</Link> : null}
       </p>
-      <h1>
-        {s
-          ? `${s.tableName ?? (s.orderType === 'delivery' ? 'Delivery' : 'Takeaway')} · ${s.sessionNo}`
-          : 'Table'}
-      </h1>
+      <h1>{s ? `${s.tableName ?? typeName(s.orderType)} · ${s.sessionNo}` : 'Table'}</h1>
       {detail.isError ? (
         <div role="alert" className="banner banner-danger">
           {messageOf(detail.error)}

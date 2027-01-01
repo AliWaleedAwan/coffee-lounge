@@ -244,11 +244,13 @@ export async function readBill(db: Queryable, sessionId: string) {
     tendered: string | null;
     change_due: string | null;
     reference: string | null;
+    tip: string | null;
     received_by: string;
     created_at: Date;
   }>(
     `SELECT p.id::text, p.method, p.transfer_provider, p.amount::text, p.tendered::text, p.change_due::text,
-            p.reference, u.display_name AS received_by, p.created_at
+            p.reference, u.display_name AS received_by, p.created_at,
+            (SELECT x.amount::text FROM cl.tips x WHERE x.payment_id = p.id) AS tip
        FROM cl.payments p JOIN cl.users u ON u.id = p.received_by
       WHERE p.invoice_id = $1 ORDER BY p.id`,
     [inv.id],
@@ -312,6 +314,8 @@ export async function readBill(db: Queryable, sessionId: string) {
       tendered: p.tendered,
       change: p.change_due,
       reference: p.reference,
+      /** For the staff, on top of the amount. */
+      tip: p.tip,
       receivedBy: p.received_by,
       at: p.created_at.toISOString(),
     })),

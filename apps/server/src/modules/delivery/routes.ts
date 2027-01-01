@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
 import { handleCommand } from '../../platform/idempotency.ts';
+import { readSetting } from '../../platform/settings.ts';
 import { parseInput } from '../../platform/validation.ts';
 import { authOf } from '../identity/index.ts';
 import { commandContext } from '../orders/index.ts';
@@ -99,6 +100,11 @@ export async function deliveryRoutes(
       );
     },
   );
+
+  // Where the riders go: the owner keeps the list in Settings.
+  app.get('/delivery-locations', { config: { permission: 'delivery.create' } }, async () => ({
+    items: await readSetting(pool, 'delivery.locations', z.array(z.string())),
+  }));
 
   app.get('/deliveries', { config: { permission: 'delivery.create' } }, async () =>
     deliveryBoard(pool),

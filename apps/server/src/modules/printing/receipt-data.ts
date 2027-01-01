@@ -108,9 +108,12 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
     tendered: string | null;
     change_due: string | null;
     reference: string | null;
+    tip: string;
   }>(
-    `SELECT method, transfer_provider, amount::text, tendered::text, change_due::text, reference
-       FROM cl.payments WHERE invoice_id = $1 ORDER BY payments.id`,
+    `SELECT p.method, p.transfer_provider, p.amount::text, p.tendered::text, p.change_due::text, p.reference,
+            COALESCE(t.amount, 0)::text AS tip
+       FROM cl.payments p LEFT JOIN cl.tips t ON t.payment_id = p.id
+      WHERE p.invoice_id = $1 ORDER BY p.id`,
     [invoiceId],
   );
 
@@ -137,6 +140,7 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
     (sum, p) => (p.change_due ? sum.plus(p.change_due) : sum),
     new Decimal(0),
   );
+  const tips = payments.reduce((sum, p) => sum.plus(p.tip), new Decimal(0));
   return {
     shop: { name: shop.shopName, addressLine: shop.addressLine, phone: shop.phone },
     invoiceNo: inv.status === 'settled' ? inv.invoice_no : null,
@@ -159,6 +163,7 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
     ],
     rounding: inv.rounding_adjustment,
     total: inv.total,
+    tip: tips.gt(0) ? money.format(tips) : null,
     payments: payments.map((p) => ({
       label:
         p.method === 'cash'
@@ -166,7 +171,9 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
           : p.method === 'card_manual'
             ? `Card ref ${p.reference ?? ''}`
             : `${PROVIDER[p.transfer_provider ?? ''] ?? 'Transfer'} ref ${p.reference ?? ''}`,
-      amount: p.method === 'cash' ? (p.tendered ?? p.amount) : p.amount,
+      amount: money.format(
+        new Decimal(p.method === 'cash' ? (p.tendered ?? p.amount) : p.amount).plus(p.tip),
+      ),
     })),
     change: payments.some((p) => p.method === 'cash') ? money.format(change) : null,
     delivery: inv.rider
@@ -193,6 +200,8 @@ export async function receiptData(db: Queryable, invoiceId: string): Promise<Rec
       inv.customer_name,
       inv.customer_phone,
       inv.location ? `Location: ${inv.location}` : null,
+      // A delivery paid at the till: its bill goes along with the rider.
+      ...(inv.payment_mode !== null ? [inv.address, inv.landmark, inv.notes] : []),
     ].filter((x): x is string => Boolean(x)),
     layout: shop.layout,
   };

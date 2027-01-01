@@ -23,21 +23,24 @@ const minutes = (max: number) => z.number().int().min(1).max(max);
 
 export const BUSINESS_HOURS = z.object({ opens: time, closes: time }).strict();
 
-/** A short list the owner keeps: one to 30 names, each named once (any case). */
-const nameList = z
-  .array(z.string().trim().min(2, 'at least 2 characters each').max(60))
-  .min(1, 'at least one')
-  .max(30, 'at most 30')
-  .refine(
-    (names) => new Set(names.map((n) => n.toLowerCase())).size === names.length,
-    'each name once',
-  );
+/** A list the owner keeps: at least one name, each named once (any case). */
+const names = (most: number) =>
+  z
+    .array(z.string().trim().min(2, 'at least 2 characters each').max(60))
+    .min(1, 'at least one')
+    .max(most, `at most ${String(most)}`)
+    .refine(
+      (list) => new Set(list.map((n) => n.toLowerCase())).size === list.length,
+      'each name once',
+    );
+const nameList = names(30);
 
 export interface SettingRule {
   label: string;
   group:
     | 'Orders'
     | 'Tables'
+    | 'Delivery'
     | 'Billing'
     | 'Stock'
     | 'Assets'
@@ -151,6 +154,14 @@ export const SETTINGS: Readonly<Record<string, SettingRule>> = {
     group: 'Tables',
     hint: 'One per line, e.g. Lounge. Offered when an order is taken; give each table its location under Floor, Tables & QR codes',
     schema: nameList,
+    editable: true,
+  },
+  // Owner's request (Jan 2027): the places riders go, chosen on the cashier screen.
+  'delivery.locations': {
+    label: 'Delivery locations',
+    group: 'Delivery',
+    hint: 'One per line, e.g. Gate No. 7. Offered for a delivery on the cashier screen and under Delivery',
+    schema: names(200),
     editable: true,
   },
   'billing.cash_rounding_unit': {
@@ -304,17 +315,27 @@ async function requireBetweenDays(tx: Tx): Promise<void> {
   }
 }
 
-/** Only forwards: a number that was used, or may have been, never comes back. */
+/**
+ * A number an order has never comes back. Upwards is always fine; downwards only to put a wrong
+ * number right before orders used it. Numbers from before 0046 began with the day and month and
+ * were used again each year, so they do not count.
+ */
 async function continueOrdersFrom(tx: Tx, next: number): Promise<void> {
-  const { rows } = await tx.query<{ last: string; used: boolean }>(
-    'SELECT last_value::text AS last, is_called AS used FROM cl.order_numbers',
+  // Waits for the orders being saved, whose numbers nobody can see yet.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext('order_numbers'))`);
+  const { rows } = await tx.query<{ coming: string; highest: string }>(
+    `SELECT (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM cl.order_numbers)::text AS coming,
+            (SELECT COALESCE(max(s.session_no::bigint), 0) FROM cl.dining_sessions s
+              WHERE s.session_no ~ '^[0-9]{1,15}$'
+                AND (s.session_no !~ ('^' || to_char(s.business_date, 'DDMM') || '[0-9]{4}$')
+                     OR EXISTS (SELECT 1 FROM cl.order_rounds r
+                                 WHERE r.session_id = s.id AND r.round_ref = s.session_no)))::text AS highest`,
   );
-  const last = Number(rows[0]?.last ?? 0);
-  const used = rows[0]?.used === true;
-  if (used && next <= last) {
+  const highest = Number(rows[0]?.highest ?? 0);
+  if (next < Number(rows[0]?.coming ?? 0) && next <= highest) {
     throw new AppError(
       'VALIDATION_FAILED',
-      `Order ${String(last)} is taken already. Choose a higher number.`,
+      `Order ${String(highest)} is taken already. Choose a higher number.`,
     );
   }
   await tx.query(`SELECT setval('cl.order_numbers', $1, false)`, [next]);
@@ -342,7 +363,6 @@ export async function updateSetting(
   }
   if (key === 'reports.sale_folder' || key === 'reports.purchase_folder')
     await tryFolder(String(parsed.data));
-  if (key === 'orders.next_number') await continueOrdersFrom(tx, Number(parsed.data));
   const { rows: before } = await tx.query<{ value: unknown }>(
     'SELECT value FROM cl.system_settings WHERE key = $1 FOR UPDATE',
     [key],
@@ -359,6 +379,8 @@ export async function updateSetting(
       'Someone changed this setting meanwhile. Check it and try again.',
     );
   }
+  // Last: a count that moved stays moved, also when the change is refused.
+  if (key === 'orders.next_number') await continueOrdersFrom(tx, Number(parsed.data));
   await writeAudit(tx, who, {
     action: 'settings.update',
     entityType: 'setting',

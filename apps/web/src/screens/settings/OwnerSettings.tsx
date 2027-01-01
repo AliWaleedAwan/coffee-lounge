@@ -7,7 +7,7 @@
 import { brandColourProblem, contrastRatio } from '@cl/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { api, messageOf } from '../../api/client.ts';
 import { CheckField, Field, SelectField, TextAreaField } from '../../components/Field.tsx';
 import { permissionSet } from '../../auth/session.ts';
@@ -62,6 +62,14 @@ function useSave<T>(onDone?: (r: T) => void) {
 
 export function OwnerSettings() {
   const settings = useSettings();
+  // A shortcut such as /settings#delivery opens at its group.
+  const { hash } = useLocation();
+  const bringUp = (group: string) =>
+    hash === `#${group.toLowerCase()}`
+      ? (el: HTMLElement | null) => {
+          el?.scrollIntoView();
+        }
+      : undefined;
   if (settings.isError) {
     return (
       <div role="alert" className="banner banner-danger">
@@ -85,7 +93,7 @@ export function OwnerSettings() {
           Expense categories are kept on <Link to="/expenses">Expenses</Link> → Categories.
         </p>
         {groups.map((g) => (
-          <fieldset key={g} className="card stack">
+          <fieldset key={g} id={g.toLowerCase()} ref={bringUp(g)} className="card stack">
             <legend>{g}</legend>
             {items
               .filter((s) => s.group === g && s.key !== 'shop.business_hours')
@@ -189,7 +197,7 @@ export function SettingRow({ setting }: { setting: Setting }) {
         <TextAreaField
           label={setting.label}
           hint={setting.hint}
-          rows={6}
+          rows={Array.isArray(setting.value) && setting.value.length > 10 ? 14 : 6}
           value={value}
           onChange={setValue}
         />
