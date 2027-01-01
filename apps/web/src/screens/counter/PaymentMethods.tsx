@@ -122,6 +122,7 @@ export function PaidOrders() {
         className="pos-search"
         aria-label="Find a paid order by invoice, table or customer"
         placeholder="Find by invoice number, table or customer"
+        maxLength={60}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

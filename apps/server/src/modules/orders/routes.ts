@@ -17,7 +17,7 @@ import { WASTE_REASONS } from '../stock/index.ts';
 import { cancelUnits, pickUp, requireOwnTable, serve, voidUnits } from './lines.ts';
 import { acceptRound, rejectRound, submitRound, type CommandContext } from './rounds.ts';
 import { pickupQueue, ticketProgress, ticketView } from './tickets.ts';
-import { linesSchema } from './schema.ts';
+import { staffLinesSchema, staffQty as qty } from './schema.ts';
 import { approvals, sessionRounds } from './views.ts';
 
 const id = z.string().regex(/^\d{1,18}$/, 'must be a numeric id');
@@ -48,7 +48,7 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
     async (request, reply) => {
       const sessionId = idParam(request);
       const body = parseInput(
-        z.object({ lines: linesSchema, printSlips: z.boolean().optional() }).strict(),
+        z.object({ lines: staffLinesSchema, printSlips: z.boolean().optional() }).strict(),
         request.body,
       );
       const auth = authOf(request);
@@ -197,7 +197,6 @@ export async function orderRoutes(app: FastifyInstance, options: OrderRouteOptio
   );
 
   // ------------------------------------------------------------ kitchen and pickup (step 3.5)
-  const qty = z.number().int().min(1).max(20);
   const stepUpId = z
     .string()
     .regex(/^\d{1,18}$/)

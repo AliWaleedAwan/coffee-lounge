@@ -1,5 +1,5 @@
 /**
- * Updates on the health page: only the owner sees it, and only on an installed shop. The
+ * Updates on the health page: the owner and managers see it, and only on an installed shop. The
  * updater looks every hour, or at once with Check now, and downloads a new version in the
  * background, so Update now installs at once.
  */

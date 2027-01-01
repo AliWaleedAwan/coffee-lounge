@@ -630,7 +630,7 @@ function RefundForm({
         />
         <Field
           label={choice === 'Other' ? 'What happened' : 'Details (optional)'}
-          maxLength={200}
+          maxLength={Math.max(20, 198 - choice.length)}
           value={details}
           onChange={(e) => {
             setDetails(e.target.value);
@@ -775,7 +775,7 @@ export function CorrectionForm({
       </div>
       <Field
         label="Reason"
-        maxLength={300}
+        maxLength={200}
         value={reason}
         onChange={(e) => {
           setReason(e.target.value);

@@ -192,7 +192,7 @@ export function composeReceipt(r: ReceiptData, o: PrintOptions): EscPos {
   for (const l of r.lines) {
     const price = amount(l.amount);
     const names = wrap(l.name, w - price.length - 4);
-    doc.line(twoCols(`${String(l.qty).padEnd(3)}${names[0] ?? ''}`, price, w));
+    doc.line(twoCols(`${String(l.qty).padEnd(2)} ${names[0] ?? ''}`, price, w));
     for (const more of names.slice(1)) doc.line(`   ${more}`);
     for (const mod of l.modifiers) doc.line(twoCols(`     ${mod.name}`, amount(mod.amount), w));
   }
@@ -283,7 +283,7 @@ export function renderRefundSlip(r: RefundSlipData, o: PrintOptions): Buffer {
     for (const l of r.lines) {
       const price = amount(l.amount);
       const names = wrap(l.name, w - price.length - 4);
-      doc.line(twoCols(`${String(l.qty).padEnd(3)}${names[0] ?? ''}`, price, w));
+      doc.line(twoCols(`${String(l.qty).padEnd(2)} ${names[0] ?? ''}`, price, w));
       for (const more of names.slice(1)) doc.line(`   ${more}`);
     }
     if (r.lines.length > 0) doc.line(rule(w));

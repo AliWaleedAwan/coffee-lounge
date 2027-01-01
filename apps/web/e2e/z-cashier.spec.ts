@@ -123,10 +123,11 @@ test('the whole menu on one screen; send, service, delivery, tip, payment method
   // Service: dine-in at a location, no table. Paid in cash with a tip.
   await page.getByRole('button', { name: 'Service' }).click();
   await page.getByLabel('Location', { exact: true }).selectOption({ index: 1 });
-  await menu.getByRole('button', { name: /^Plain Fries/ }).click();
+  // More than 20 of one item, which the server once refused ("Some fields are invalid").
+  for (let i = 0; i < 23; i += 1) await menu.getByRole('button', { name: /^Plain Fries/ }).click();
   await page.getByLabel('Tip').fill('50');
-  await expect(page.locator('.pos-payable')).toHaveText('Rs 300');
-  await page.getByLabel('Paid (cash)').fill('500');
+  await expect(page.locator('.pos-payable')).toHaveText('Rs 5800');
+  await page.getByLabel('Paid (cash)').fill('6000');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/cashier-service.png` });
   await page.keyboard.press('F2');
   await expect(page.getByText(/Paid · .*give change Rs 200/)).toBeVisible();

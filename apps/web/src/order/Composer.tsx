@@ -14,6 +14,7 @@ import {
   choiceProblems,
   rupees,
   unitPrice,
+  GUEST_QTY,
   type CartLine,
   type MenuCategory,
   type MenuItem,
@@ -35,6 +36,8 @@ export interface ComposerProps {
   photoBase?: string;
   /** The order above the menu (the counter's narrow column), not beside it. */
   cartFirst?: boolean;
+  /** Pieces of one item at most; a guest's limit by default. */
+  maxQty?: number;
 }
 
 export function Composer(props: ComposerProps) {
@@ -45,8 +48,9 @@ export function Composer(props: ComposerProps) {
         categories={props.categories}
         disabled={props.disabled}
         photoBase={props.photoBase ?? API_BASE}
+        {...(props.maxQty ? { maxQty: props.maxQty } : {})}
         onAdd={(line) => {
-          props.onCartChange(addToCart(props.cart, line));
+          props.onCartChange(addToCart(props.cart, line, props.maxQty ?? GUEST_QTY));
         }}
       />
       {props.cartFirst ? null : <CartPanel {...props} />}
@@ -112,7 +116,9 @@ export function MenuPicker({
   onAdd,
   disabled,
   photoBase,
+  maxQty = GUEST_QTY,
 }: {
+  maxQty?: number;
   categories: MenuCategory[];
   onAdd: (line: CartLine) => void;
   disabled?: boolean | undefined;
@@ -204,6 +210,7 @@ export function MenuPicker({
         <ItemSheet
           item={open}
           {...(photoBase ? { photoBase } : {})}
+          maxQty={maxQty}
           onCancel={() => {
             setOpen(null);
           }}
@@ -297,6 +304,7 @@ export function CartPanel({
   disabled,
   title = 'Order',
   note,
+  maxQty = GUEST_QTY,
 }: Omit<ComposerProps, 'categories'> & { title?: string; note?: ReactNode }) {
   return (
     <section className="card stack cart" aria-label={title}>
@@ -341,7 +349,7 @@ export function CartPanel({
                 type="button"
                 className="btn btn-ghost"
                 aria-label={`One more ${l.itemName}`}
-                disabled={sending || l.qty >= 20}
+                disabled={sending || l.qty >= maxQty}
                 onClick={() => {
                   onCartChange(cart.map((x) => (x.key === l.key ? { ...x, qty: x.qty + 1 } : x)));
                 }}
@@ -381,8 +389,10 @@ export function ItemSheet({
   onAdd,
   onCancel,
   photoBase,
+  maxQty = GUEST_QTY,
 }: {
   item: MenuItem;
+  maxQty?: number;
   photoBase?: string;
   onAdd: (line: CartLine) => void;
   onCancel: () => void;
@@ -518,7 +528,7 @@ export function ItemSheet({
           type="button"
           className="btn btn-ghost"
           aria-label="One more"
-          disabled={qty >= 20}
+          disabled={qty >= maxQty}
           onClick={() => {
             setQty(qty + 1);
           }}

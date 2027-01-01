@@ -245,6 +245,15 @@ describe('receipt (AT-84)', () => {
     expect(text).toMatch(/Rs 4,995\.00$/m);
   });
 
+  it('a hundred of one item keeps its space and fits the paper', () => {
+    const first = receipt.lines[0];
+    if (!first) throw new Error('no line');
+    const many = { ...receipt, lines: [{ ...first, qty: 100, name: 'Seekh Kabab '.repeat(6) }] };
+    const { text } = decodeEscPos(renderReceipt(many, options));
+    expect(text).toContain('100 Seekh Kabab');
+    for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(48);
+  });
+
   it('a guest with no discount: their details, and no subtotal, discount or rounding lines', () => {
     const text = golden(
       'receipt-customer',

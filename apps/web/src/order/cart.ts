@@ -114,11 +114,15 @@ export function roundBody(lines: readonly CartLine[]) {
   };
 }
 
+/** Pieces of one item in one order: the server refuses more (orders/schema.ts). */
+export const GUEST_QTY = 20;
+export const STAFF_QTY = 999;
+
 /**
  * Adds a line to the cart. The same size with the same choices and no note raises that line's
  * quantity instead of adding a second line (owner's request, Dec 2026).
  */
-export function addToCart(cart: readonly CartLine[], line: CartLine): CartLine[] {
+export function addToCart(cart: readonly CartLine[], line: CartLine, most = STAFF_QTY): CartLine[] {
   const same = (c: CartLine) =>
     c.variantId === line.variantId &&
     !c.notes.trim() &&
@@ -126,5 +130,5 @@ export function addToCart(cart: readonly CartLine[], line: CartLine): CartLine[]
     [...c.optionIds].sort().join() === [...line.optionIds].sort().join();
   const i = cart.findIndex(same);
   if (i < 0) return [...cart, line];
-  return cart.map((c, j) => (j === i ? { ...c, qty: c.qty + line.qty } : c));
+  return cart.map((c, j) => (j === i ? { ...c, qty: Math.min(most, c.qty + line.qty) } : c));
 }

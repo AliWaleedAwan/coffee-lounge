@@ -279,6 +279,7 @@ change the database, add the next number.
 | 0045 | Day-wise Excel files: their folders and the rows written |
 | 0046 | Order numbers without a date; the order screen; the customer's slip |
 | 0047 | Service orders without a table; delivery locations; tips |
+| 0048 | Managers may install a new version |
 
 Money is stored as exact decimals, never as floating-point numbers. Use `Decimal` and `money` from
 `@cl/shared`. Every table is explained in [DATABASE.md](DATABASE.md).
@@ -379,7 +380,7 @@ does it build the installer, sign it and publish it to the public repository
 `coffee-lounge-releases`. **Only the project owner should push a tag.**
 
 The version number comes from the tag. The shop PC looks for a new version every hour. The owner
-presses **System health → Update now**. The update refuses to start while bills or the cash shift
+or a manager presses **System health → Update now**. The update refuses to start while bills or the cash shift
 are open, saves the database first, and puts the old version back if anything fails.
 
 The signing key is a GitHub secret. The shop PC accepts only installers signed with it.

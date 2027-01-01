@@ -23,7 +23,15 @@ import { newId } from '../api/new-id.ts';
 import { applyBranding } from '../branding/brand.ts';
 import { invalidateAll, invalidateForHint } from '../live/invalidate.ts';
 import { LiveClient } from '../live/live-client.ts';
-import { cartTotal, roundBody, rupees, type CartLine, type MenuCategory } from '../order/cart.ts';
+import {
+  addToCart,
+  cartTotal,
+  GUEST_QTY,
+  roundBody,
+  rupees,
+  type CartLine,
+  type MenuCategory,
+} from '../order/cart.ts';
 import { CartPanel, MenuPicker } from '../order/Composer.tsx';
 import { RoundList, type Round } from '../order/RoundList.tsx';
 import { GUEST_API, GuestError, guestApi, memo, shortLines } from './api.ts';
@@ -392,7 +400,7 @@ function OrderPage() {
               photoBase={GUEST_API}
               disabled={!place.orderingOpen}
               onAdd={(line) => {
-                setCart([...cart, line]);
+                setCart(addToCart(cart, line, GUEST_QTY));
               }}
             />
           ) : (
