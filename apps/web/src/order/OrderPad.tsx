@@ -12,7 +12,7 @@ import { newId } from '../api/new-id.ts';
 import { api, ApiError, messageOf } from '../api/client.ts';
 import { useWritesAllowed } from '../connection/ConnectionBanner.tsx';
 import { ScanToSell } from '../screens/session/ScanToSell.tsx';
-import { roundBody, type CartLine, type MenuCategory } from './cart.ts';
+import { roundBody, STAFF_QTY, type CartLine, type MenuCategory } from './cart.ts';
 import { Composer } from './Composer.tsx';
 
 export function OrderPad({
@@ -108,6 +108,7 @@ export function OrderPad({
         sending={send.isPending}
         sendLabel={cartFirst ? 'Add to bill (send to kitchen)' : 'Send to kitchen'}
         cartFirst={cartFirst}
+        maxQty={STAFF_QTY}
         disabled={!writes}
         flagged={flagged}
         error={send.isError ? messageOf(send.error) : null}

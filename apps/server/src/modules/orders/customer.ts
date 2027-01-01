@@ -37,7 +37,7 @@ import {
   type GuestContext,
 } from '../floor/index.ts';
 import { submitRound, withdrawRound, type CommandContext } from './rounds.ts';
-import { linesSchema } from './schema.ts';
+import { guestLinesSchema } from './schema.ts';
 import { sessionRounds } from './views.ts';
 
 const MINUTE = 60_000;
@@ -107,7 +107,7 @@ export async function customerOrderRoutes(
     const body = parseInput(
       z
         .object({
-          lines: linesSchema,
+          lines: guestLinesSchema,
           /** Counter QR: a name to call the order out by (optional, D-05). */
           customerName: z.string().trim().min(1).max(40).optional(),
           /** Where they sit, if not their table’s own place. */
@@ -202,7 +202,7 @@ export async function customerOrderRoutes(
     const body = parseInput(
       z
         .object({
-          lines: linesSchema,
+          lines: guestLinesSchema,
           customerName: z.string().trim().min(1, 'your name').max(60),
           customerPhone: z.string().regex(/^03\d{9}$/, '11 digits, starting with 03'),
           /** One of the shop's locations; null to take away. */

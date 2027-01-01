@@ -120,6 +120,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return JSON.parse(text) as T;
 }
 
+/** A message of our own for the person at the screen, such as what is still to be filled in. */
+export class ShownError extends Error {
+  override name = 'ShownError';
+}
+
 /** A message fit to show under a form, from any error. */
 export function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
@@ -130,7 +135,10 @@ export function messageOf(error: unknown): string {
     if (error.code === 'FORBIDDEN' && !/owner|manager/i.test(error.message)) {
       return `${error.message} A manager or the owner can do this: ask them, or ask them to give you the permission.`;
     }
-    return error.message;
+    // Which value was refused and why: "Some fields are invalid" alone helps nobody.
+    const field = error.fields[0];
+    return field ? `${error.message} (${field.path}: ${field.message})` : error.message;
   }
+  if (error instanceof ShownError) return error.message;
   return 'Something went wrong. Please try again.';
 }

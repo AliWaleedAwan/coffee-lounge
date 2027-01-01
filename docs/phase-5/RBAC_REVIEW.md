@@ -372,7 +372,7 @@ Access: a permission key (checked before the handler, SEC-ALL), `session` (any l
 
 ### D. Owner-only (🔒) permissions
 
-`backup.restore`, `roles.manage`, `settings.financial`, `settings.mailbox`, `system.update`
+`backup.restore`, `roles.manage`, `settings.financial`, `settings.mailbox`
 
 ### E. Permissions no route names (checked inside services, or for later phases)
 

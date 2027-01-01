@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   addToCart,
+  GUEST_QTY,
   cartTotal,
   choiceProblems,
   roundBody,
@@ -140,6 +141,9 @@ describe('cart rules', () => {
     const twice = addToCart(once, { ...fries, key: 'b' });
     expect(twice).toHaveLength(1);
     expect(twice[0]?.qty).toBe(2);
+    const many = { ...fries, qty: 20 };
+    expect(addToCart([many], fries)[0]?.qty).toBe(21); // staff
+    expect(addToCart([many], fries, GUEST_QTY)[0]?.qty).toBe(20);
     expect(addToCart(twice, { ...fries, key: 'c', optionIds: ['o1'] })).toHaveLength(2);
     expect(addToCart(twice, { ...fries, key: 'd', notes: 'no salt' })).toHaveLength(2);
   });

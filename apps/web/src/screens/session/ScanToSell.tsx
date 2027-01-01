@@ -6,7 +6,7 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import { api, messageOf } from '../../api/client.ts';
 import { Field } from '../../components/Field.tsx';
-import { unitPrice, type CartLine, type MenuCategory } from '../../order/cart.ts';
+import { STAFF_QTY, unitPrice, type CartLine, type MenuCategory } from '../../order/cart.ts';
 
 export function ScanToSell({
   categories,
@@ -51,7 +51,7 @@ export function ScanToSell({
     );
     onCartChange(
       same
-        ? cart.map((l) => (l === same ? { ...l, qty: l.qty + 1 } : l))
+        ? cart.map((l) => (l === same ? { ...l, qty: Math.min(STAFF_QTY, l.qty + 1) } : l))
         : [
             ...cart,
             {

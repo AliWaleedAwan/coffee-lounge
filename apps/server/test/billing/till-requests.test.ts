@@ -279,3 +279,46 @@ describe('what prints', () => {
     expect(tickets.rowCount).toBe(1);
   });
 });
+
+describe('a large order', () => {
+  it('takes more than 20 of one item and more than 30 lines, and can be changed and paid', async () => {
+    const s = await call(cashier, 'POST', '/sessions/takeaway', {});
+    const id = String(s.body['id']);
+    const party = await call(cashier, 'POST', `/sessions/${id}/rounds`, {
+      lines: [
+        ...lines(23).lines,
+        ...Array.from({ length: 35 }, (_, i) => ({
+          ...lines(1).lines[0],
+          notes: `guest ${String(i)}`,
+        })),
+      ],
+    });
+    expect(party.status, JSON.stringify(party.body)).toBe(201);
+    const { rows } = await fx.pool.query<{ id: string }>(
+      `SELECT l.id::text FROM cl.order_lines l JOIN cl.order_rounds r ON r.id = l.round_id
+        WHERE r.session_id = $1 AND l.qty = 23`,
+      [id],
+    );
+    const cancelled = await call(cashier, 'POST', `/lines/${rows[0]?.id ?? ''}/cancel`, {
+      qty: 21,
+      made: false,
+      reason: 'fewer guests',
+    });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBeLessThan(300);
+    const bill = (await call(cashier, 'GET', `/sessions/${id}/bill`)).body['invoice'] as Body;
+    expect(bill['total']).toBe(String((2 + 35) * 500) + '.00');
+    const { rows: invoices } = await fx.pool.query<{ id: string }>(
+      'SELECT id::text FROM cl.invoices WHERE session_id = $1',
+      [id],
+    );
+    const invoiceId = invoices[0]?.id ?? '';
+    for (const qty of [0, 1000, 1.5])
+      expect((await call(cashier, 'POST', `/sessions/${id}/rounds`, lines(qty))).status).toBe(400);
+    const locked = await call(cashier, 'POST', `/invoices/${invoiceId}/lock`, {});
+    const paid = await pay(
+      { invoiceId, lockVersion: Number(locked.body['lockVersion']) },
+      { amount: '18500', method: 'cash', tendered: '20000' },
+    );
+    expect(paid.body).toMatchObject({ change: '1500.00', settled: true });
+  });
+});

@@ -21,7 +21,7 @@ import { Decimal, money } from '@cl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { api, ApiError, messageOf } from '../../api/client.ts';
+import { api, ApiError, messageOf, ShownError } from '../../api/client.ts';
 import { permissionSet } from '../../auth/session.ts';
 import { clockFormat } from '../../branding/clock.ts';
 import { useWritesAllowed } from '../../connection/ConnectionBanner.tsx';
@@ -30,6 +30,7 @@ import {
   cartTotal,
   roundBody,
   rupees,
+  STAFF_QTY,
   type CartLine,
   type MenuCategory,
   type MenuItem,
@@ -98,7 +99,7 @@ export async function completeOrder(
     onSent();
   }
   let bill = await readBill(sessionId);
-  if (bill.lines.length === 0) throw new Error('Nothing on the bill yet: add items first.');
+  if (bill.lines.length === 0) throw new ShownError('Nothing on the bill yet: add items first.');
   if (bill.invoice.status === 'open') {
     await post(`/invoices/${bill.invoice.id}/lock`);
     bill = await readBill(sessionId);
@@ -306,7 +307,7 @@ export function PosScreen() {
     if (sessionId) return { id: sessionId, sessionNo: b?.session.sessionNo ?? '' };
     if (newType === 'delivery' && !customerReady(customer)) {
       setDialog('customer');
-      throw new Error('Enter the phone number and the delivery location first.');
+      throw new ShownError('Enter the phone number and the delivery location first.');
     }
     const s =
       newType === 'delivery'
@@ -606,6 +607,7 @@ export function PosScreen() {
                         type="button"
                         className="btn btn-secondary btn-inline"
                         aria-label={`One more ${l.itemName}`}
+                        disabled={l.qty >= STAFF_QTY}
                         onClick={() => {
                           lineQty(l.key, 1);
                         }}
@@ -894,6 +896,7 @@ export function PosScreen() {
           >
             <ItemSheet
               item={choosing}
+              maxQty={STAFF_QTY}
               onAdd={(line) => {
                 noteUse(choosing.id);
                 setCart((c) => addToCart(c, line));
@@ -1399,7 +1402,7 @@ function CompleteDialog({
         <Field
           label={`Reference ${transfer ? '(from the app or bank)' : '(optional)'}`}
           value={reference}
-          maxLength={60}
+          maxLength={32}
           onChange={(e) => {
             setReference(e.target.value);
           }}
@@ -1502,7 +1505,7 @@ function PayDialog({
       <Field
         label={`Reference ${transfer ? '(from the app or bank)' : '(optional)'}`}
         value={reference}
-        maxLength={60}
+        maxLength={32}
         onChange={(e) => {
           setReference(e.target.value);
         }}

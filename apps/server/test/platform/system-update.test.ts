@@ -1,4 +1,4 @@
-/** The Updates card's routes: what the updater saw, Check now, and Update now (owner only). */
+/** The Updates card's routes: what the updater saw, Check now, and Update now (owner and managers). */
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,6 +30,26 @@ const call = (method: 'GET' | 'POST', url: string) =>
   });
 
 describe('updates on the health page', () => {
+  it('are for the owner and managers, and nobody else', async () => {
+    await fx.addUser('up-mgr', ['manager']);
+    await fx.addUser('up-cash', ['cashier']);
+    const url = '/api/staff/v1/system/update';
+    const manager = await fx.loggedIn('up-mgr');
+    const cashier = await fx.loggedIn('up-cash');
+    for (const path of [url, `${url}/check`]) {
+      const ask = { method: 'POST', url: path, payload: {} } as const;
+      const headers = () => ({ 'idempotency-key': randomUUID() });
+      // Nothing is ready yet, so Update now is refused for that reason and not for the person.
+      expect((await manager.call({ ...ask, headers: headers() })).statusCode).toBe(
+        path === url ? 400 : 202,
+      );
+      expect((await cashier.call({ ...ask, headers: headers() })).statusCode).toBe(403);
+    }
+    expect((await manager.call({ method: 'GET', url })).statusCode).toBe(200);
+    expect((await cashier.call({ method: 'GET', url })).statusCode).toBe(403);
+    rmSync(join(dir, 'check'));
+  });
+
   it('shows what the updater saw: the version downloaded and when it last looked', async () => {
     writeFileSync(
       join(dir, 'status.json'),
